@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate } from '@/data/model/models';
-import { auth } from './firebaseClient';
+import { auth, createUserWithEmailAndPassword } from './firebaseClient';
 import useFirebaseUser from './useFirebaseUser';
 import { useQueryElectionId, useQueryNumWinners } from './useQueryParams';
 
@@ -13,7 +13,29 @@ interface CreateElectionRequest {
   candidates: string[];
 }
 
+interface CreateUserRequest {
+  email: string;
+  password: string;
+}
+
 // ============ Fetch Functions ============
+
+async function postCreateUser(request: CreateUserRequest): Promise<void> {
+  const credentials = await createUserWithEmailAndPassword(auth, request.email, request.password);
+  const idToken = await credentials.user.getIdToken();
+
+  const response = await fetch(`${BASE_URL}users/create`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP error! status: ${response.status}`);
+  }
+}
 
 async function fetchCurrentUsersElections(idToken: string | undefined): Promise<Election[]> {
   if (!idToken) {
@@ -205,6 +227,12 @@ export function useElectionResults() {
 }
 
 // ============ Mutation Hooks ============
+
+export function useCreateUser() {
+  return useMutation({
+    mutationFn: postCreateUser,
+  });
+}
 
 export function useCreateElection() {
   const queryClient = useQueryClient();
