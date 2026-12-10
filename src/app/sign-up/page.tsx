@@ -1,5 +1,5 @@
 'use client';
-import { createUser } from "@/data/electionsClient";
+import { useCreateUser } from "@/data/queries";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import useFirebaseUser from "@/data/useFirebaseUser";
@@ -40,25 +40,21 @@ function CreateAccountContent() {
     }
   }, [user, router, electionIdQueryParam])
 
-  const handleSignUp = async () => {
-    try {
-      if (password != verifiedPassword) {
-        setError("Those passwords don't match");
-        return
-      }
-      const response = await createUser({ email, password })
-      if (!response.ok) {
-        throw Error(`Network error HTTP code=${response.status}}`)
-      } else {
-        analyticsEvents.trackSignUp()
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError("Unknown error");
-      }
+  const createUserMutation = useCreateUser()
+
+  const handleSignUp = () => {
+    if (password != verifiedPassword) {
+      setError("Those passwords don't match");
+      return
     }
+    setError(null)
+    createUserMutation.mutate(
+      { email, password },
+      {
+        onSuccess: () => analyticsEvents.trackSignUp(),
+        onError: (err) => setError(err.message),
+      }
+    )
   }
 
   return (
@@ -70,7 +66,7 @@ function CreateAccountContent() {
           <PasswordInput value={password} onChange={(e) => setPassword(e)} label="Password" />
           <PasswordInput value={verifiedPassword} onChange={(e) => setVerifiedPassword(e)} label="Confirm Password" />
           <div className="flex w-full justify-end">
-            <TonalButton type="submit">Create Account</TonalButton>
+            <TonalButton type="submit" disabled={createUserMutation.isPending}>Create Account</TonalButton>
           </div>
         </form>
         {error && <ErrorMessage>{error}</ErrorMessage>}
