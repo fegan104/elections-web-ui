@@ -260,22 +260,6 @@ const VotingRoundsViewer: React.FC<{ rounds: VoteCountingRound[] }> = ({ rounds 
 
       <div className="w-full mb-4">
         <RoundBarChart rounds={rounds} roundIndex={currentRoundIndex} />
-        {rounds.length > 1 ? (
-          <label className="flex items-center gap-3 mt-3 text-sm text-neutral-700">
-            <span className="whitespace-nowrap">Round</span>
-            <input
-              type="range"
-              min={0}
-              max={rounds.length - 1}
-              step={1}
-              value={currentRoundIndex}
-              onChange={(e) => setCurrentRoundIndex(Number(e.target.value))}
-              className="flex-1 accent-blue-700"
-              aria-label="Counting round"
-            />
-            <span className="whitespace-nowrap tabular-nums">{currentRoundIndex + 1} / {rounds.length}</span>
-          </label>
-        ) : null}
       </div>
 
       <div className="mb-4">
