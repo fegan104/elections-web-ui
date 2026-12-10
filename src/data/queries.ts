@@ -22,18 +22,25 @@ interface CreateUserRequest {
 
 async function postCreateUser(request: CreateUserRequest): Promise<void> {
   const credentials = await createUserWithEmailAndPassword(auth, request.email, request.password);
-  const idToken = await credentials.user.getIdToken();
 
-  const response = await fetch(`${BASE_URL}users/create`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-  });
+  try {
+    const idToken = await credentials.user.getIdToken();
+    const response = await fetch(`${BASE_URL}users/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+    });
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+  } catch (error) {
+    // The Firebase account exists but the API never registered it. Roll it back so the user is
+    // signed out and can retry with the same email, instead of being left half signed up.
+    await credentials.user.delete().catch(() => auth.signOut());
+    throw error;
   }
 }
 
@@ -195,7 +202,9 @@ export function useElection() {
       }
       return fetchElection(queryParam.data);
     },
-    enabled: !queryParam.isLoading && queryParam.data != null,
+    // Run even without an id so a bad link surfaces an error instead of loading forever.
+    enabled: !queryParam.isLoading,
+    retry: queryParam.data != null ? 3 : false,
   });
 }
 
@@ -218,11 +227,9 @@ export function useElectionResults() {
         numWinnersQueryParam.data
       );
     },
-    enabled:
-      !electionIdQueryParam.isLoading &&
-      !numWinnersQueryParam.isLoading &&
-      electionIdQueryParam.data !== null &&
-      numWinnersQueryParam.data !== null,
+    // Run even without an id so a bad link surfaces an error instead of loading forever.
+    enabled: !electionIdQueryParam.isLoading && !numWinnersQueryParam.isLoading,
+    retry: electionIdQueryParam.data != null ? 3 : false,
   });
 }
 

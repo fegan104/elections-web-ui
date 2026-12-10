@@ -25,6 +25,12 @@ test.describe("Voting", () => {
     await expect(page.getByText("Hmmn we can't find that election")).toBeVisible({ timeout: 15_000 });
   });
 
+  test("a voting link without an electionId shows the not-found message right away", async ({ page, api }) => {
+    await page.goto("/vote");
+    await expect(page.getByText("Hmmn we can't find that election")).toBeVisible();
+    expect(api.calls("GET", "elections/e1")).toHaveLength(0);
+  });
+
   test("clicking candidates builds the ballot in order; clicking again or ❌ removes them", async ({ page, signIn }) => {
     await signIn();
     await page.goto("/vote?electionId=e1");

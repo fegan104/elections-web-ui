@@ -101,15 +101,25 @@ test.describe("Sign up", () => {
     await expect(page.getByText("auth/email-already-in-use")).toBeVisible();
   });
 
-  // KNOWN BUG: Firebase signs the new user in before POST users/create finishes, so the page's
-  // "already signed in" redirect sends them home and the 500 is never shown. The account then
-  // exists in Firebase but not in the API. Marked test.fail() so it goes red once this is fixed.
-  test("an API failure while registering the account is shown to the user", async ({ page, api }) => {
-    test.fail(true, "Known bug: sign-up redirects home before the API error can be shown");
+  test("an API failure while registering shows the error and rolls back the Firebase account", async ({ page, api, auth }) => {
     api.status("POST", "users/create", 500);
     await page.goto("/sign-up");
     await fillSignUp(page, "new@example.com", "pw123456", "pw123456");
     await expect(page.getByText("HTTP error! status: 500")).toBeVisible();
+    await expect(page).toHaveURL(/\/sign-up/);
+    await expect.poll(() => auth.calls.some((c) => c.method === "accounts:delete")).toBe(true);
+    await expect(page.getByRole("button", { name: "Sign Out" })).toHaveCount(0);
+  });
+
+  test("after a failed registration, retrying with the same details succeeds", async ({ page, api }) => {
+    let attempts = 0;
+    api.on("POST", "users/create", (route) => route.fulfill({ status: ++attempts === 1 ? 500 : 200, body: "" }));
+    await page.goto("/sign-up");
+    await fillSignUp(page, "new@example.com", "pw123456", "pw123456");
+    await expect(page.getByText("HTTP error! status: 500")).toBeVisible();
+    await page.getByRole("button", { name: "Create Account" }).click();
+    await expect(page).toHaveURL(/localhost:3100\/$/);
+    expect(attempts).toBe(2);
   });
 
   test("signing up from a voting link returns to the ballot", async ({ page, api }) => {

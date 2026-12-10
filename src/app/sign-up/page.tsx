@@ -28,9 +28,14 @@ function CreateAccountContent() {
   const [error, setError] = useState<string | null>(null);
   const electionIdQueryParam = useQueryElectionId()
 
+  const createUserMutation = useCreateUser()
+  // Firebase signs the new user in before the API has registered them, so wait for the whole
+  // sign-up to succeed (or for an already signed-in visitor) before redirecting.
+  const signUpInFlight = createUserMutation.isPending || createUserMutation.isError
+
   //If a user is already signed in just send them home
   useEffect(() => {
-    if (user != null) {
+    if (user != null && !signUpInFlight) {
       const electionId = electionIdQueryParam.data
       if (electionId != null) {
         router.replace(`/vote?electionId=${electionId}`)
@@ -38,9 +43,7 @@ function CreateAccountContent() {
         router.replace("/")
       }
     }
-  }, [user, router, electionIdQueryParam])
-
-  const createUserMutation = useCreateUser()
+  }, [user, router, electionIdQueryParam, signUpInFlight])
 
   const handleSignUp = () => {
     if (password != verifiedPassword) {
