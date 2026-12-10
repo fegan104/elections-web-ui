@@ -33,8 +33,6 @@ npm run test:e2e:only             # re-run against the existing out/ build
 npx playwright test --ui          # interactive runner
 ```
 
-Tests marked `test.fail()` document known bugs; they will turn red once the bug is fixed, which is the cue to remove the marker.
-
 ## Technologies
 
 This web app is a statically exported Next.js project with hosting and authentication provided by Firebase. Details on the back end elections-api can be found in a [separate GitHub repository](https://github.com/fegan104/elections-api).

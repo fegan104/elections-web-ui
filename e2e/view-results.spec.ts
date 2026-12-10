@@ -177,13 +177,9 @@ test.describe("Results edge cases", () => {
     expect(fits).toBe(true);
   });
 
-  // KNOWN BUG: with no electionId the results query is never enabled, so the page shows a
-  // spinner forever instead of its "can't find results" message. Marked test.fail() so it goes
-  // red once this is fixed.
   test("a link without an electionId tells the user the election can't be found", async ({ page, api }) => {
-    test.fail(true, "Known bug: /view-results without electionId spins forever");
-    void api;
     await page.goto("/view-results");
     await expect(page.getByText("can't find results for that election")).toBeVisible();
+    expect(api.calls("GET", "elections/results")).toHaveLength(0);
   });
 });
