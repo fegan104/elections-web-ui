@@ -11,6 +11,7 @@ import { forwardRef, Ref, Suspense, useEffect, useImperativeHandle, useRef, useS
 import { useRouter } from "next/navigation";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { useQueryNumWinners } from "@/data/useQueryParams";
+import { RoundBarChart } from "@/components/RoundBarChart";
 
 export default function ViewResults() {
 
@@ -256,6 +257,26 @@ const VotingRoundsViewer: React.FC<{ rounds: VoteCountingRound[] }> = ({ rounds 
         Action: {currentRound.action}
       </h3>
       <p className="mb-2">Quota: {new Intl.NumberFormat("en-US").format(currentRound.quota)}</p>
+
+      <div className="w-full mb-4">
+        <RoundBarChart rounds={rounds} roundIndex={currentRoundIndex} />
+        {rounds.length > 1 ? (
+          <label className="flex items-center gap-3 mt-3 text-sm text-neutral-700">
+            <span className="whitespace-nowrap">Round</span>
+            <input
+              type="range"
+              min={0}
+              max={rounds.length - 1}
+              step={1}
+              value={currentRoundIndex}
+              onChange={(e) => setCurrentRoundIndex(Number(e.target.value))}
+              className="flex-1 accent-blue-700"
+              aria-label="Counting round"
+            />
+            <span className="whitespace-nowrap tabular-nums">{currentRoundIndex + 1} / {rounds.length}</span>
+          </label>
+        ) : null}
+      </div>
 
       <div className="mb-4">
         <h3 className="font-semibold">Winners:</h3>
