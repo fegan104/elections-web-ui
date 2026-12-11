@@ -5,6 +5,14 @@ const nameInput = (page: Page) => page.getByPlaceholder("Election Name");
 const candidateInput = (page: Page) => page.getByPlaceholder("Candidate name");
 const candidates = (page: Page) => page.locator("form ul li");
 const save = (page: Page) => page.getByRole("button", { name: "Save" });
+const seatsInput = (page: Page) => page.getByLabel("Seats to fill");
+const seatsHint = "How many candidates will be elected. This can't be changed once the election is created.";
+const addCandidates = async (page: Page, names: string[]) => {
+  for (const name of names) {
+    await candidateInput(page).fill(name);
+    await candidateInput(page).press("Enter");
+  }
+};
 
 test.describe("Create election", () => {
   test("Save stays disabled until there is a name and at least one candidate", async ({ page, api }) => {
@@ -45,17 +53,94 @@ test.describe("Create election", () => {
     void api;
     await page.goto("/create-election");
     await nameInput(page).fill("Board election");
-    for (const name of ["Alice", "Bob"]) {
-      await candidateInput(page).fill(name);
-      await candidateInput(page).press("Enter");
-    }
-    const seats = page.getByLabel("Seats to fill");
+    await addCandidates(page, ["Alice", "Bob"]);
+    const seats = seatsInput(page);
     await expect(seats).toHaveValue("1");
+    await expect(seats).toHaveAttribute("aria-invalid", "false");
     await seats.fill("3");
-    await expect(page.getByText("Choose between 1 and 2, the number of candidates.")).toBeVisible();
+    await expect(page.getByText("There are only 2 candidates. Add more candidates or fill 2 seats or fewer.")).toBeVisible();
+    await expect(seats).toHaveAttribute("aria-invalid", "true");
     await expect(save(page)).toBeDisabled();
     await seats.fill("2");
     await expect(save(page)).toBeEnabled();
+  });
+
+  test("the seats stepper arrows change the value, even before candidates are added", async ({ page, api }) => {
+    void api;
+    await page.goto("/create-election");
+    const seats = seatsInput(page);
+    await seats.focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await expect(seats).toHaveValue("3");
+    // No error yet: there are no candidates to compare against.
+    await expect(seats).toHaveAttribute("aria-invalid", "false");
+    await expect(page.getByText(seatsHint)).toBeVisible();
+
+    await nameInput(page).fill("Board election");
+    await addCandidates(page, ["Alice", "Bob", "Carmen"]);
+    await seats.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(seats).toHaveValue("2");
+    await expect(save(page)).toBeEnabled();
+    // The stepper never goes below 1.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(seats).toHaveValue("1");
+  });
+
+  test("the seats error clears as soon as the value becomes valid", async ({ page, api }) => {
+    void api;
+    await page.goto("/create-election");
+    await nameInput(page).fill("Board election");
+    await addCandidates(page, ["Alice", "Bob"]);
+    const seats = seatsInput(page);
+
+    // Typing over a bad value, key by key.
+    await seats.fill("");
+    await expect(page.getByText("Enter a whole number, 1 or more.")).toBeVisible();
+    await seats.pressSequentially("2");
+    await expect(page.getByText(seatsHint)).toBeVisible();
+    await expect(seats).toHaveAttribute("aria-invalid", "false");
+    await expect(save(page)).toBeEnabled();
+
+    // Too many seats, then stepping back down with the arrow.
+    await seats.fill("3");
+    await expect(seats).toHaveAttribute("aria-invalid", "true");
+    await seats.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(seats).toHaveValue("2");
+    await expect(page.getByText(seatsHint)).toBeVisible();
+
+    // Too many seats, then adding the missing candidate.
+    await seats.fill("3");
+    await expect(seats).toHaveAttribute("aria-invalid", "true");
+    await addCandidates(page, ["Carmen"]);
+    await expect(page.getByText(seatsHint)).toBeVisible();
+    await expect(save(page)).toBeEnabled();
+
+    // Zero, negative and fractional values are errors.
+    for (const bad of ["0", "-1", "1.5"]) {
+      await seats.fill(bad);
+      await expect(page.getByText("Enter a whole number, 1 or more.")).toBeVisible();
+      await expect(save(page)).toBeDisabled();
+    }
+  });
+
+  test("the card keeps its width while typing in the seats field", async ({ page, api }) => {
+    void api;
+    await page.goto("/create-election");
+    const card = page.locator("form").locator("..");
+    const width = async () => (await card.boundingBox())!.width;
+    const before = await width();
+    const seats = seatsInput(page);
+    for (const value of ["", "3", "0", "12", "1"]) {
+      await seats.fill(value);
+      expect(await width()).toBe(before);
+    }
+    await addCandidates(page, ["Alice", "A candidate with a much longer name than the others"]);
+    await seats.fill("5");
+    expect(await width()).toBe(before);
   });
 
   test("saves the election with the user's token and opens it with the link ready to share", async ({ page, api, signIn }) => {
