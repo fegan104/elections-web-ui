@@ -16,8 +16,9 @@ export default function CreateElection() {
   const router = useRouter()
   const createElectionMutation = useCreateElection()
 
-  const numWinners = parseInt(rawNumWinners)
-  const seatsAreValid = !isNaN(numWinners) && numWinners >= 1 && numWinners <= Math.max(getCandidates.length, 1)
+  const numWinners = Number(rawNumWinners)
+  const seatsError = seatsErrorFor(rawNumWinners, getCandidates.length)
+  const seatsAreValid = seatsError === null && numWinners <= getCandidates.length
 
   const submitForm = async () => {
     const request = {
@@ -36,7 +37,8 @@ export default function CreateElection() {
 
   return (
     <div className="flex flex-col w-full items-center justify-items-center">
-      <Card>
+      {/* Fixed width so the card doesn't resize as hint/error text changes. */}
+      <Card className="w-full md:w-[512px]">
         <form action={submitForm} className="space-y-4">
 
           <TextInput
@@ -49,7 +51,7 @@ export default function CreateElection() {
 
           <NameList names={getCandidates} onChanged={setCandidates} />
 
-          <SeatsInput value={rawNumWinners} onChange={setRawNumWinners} max={Math.max(getCandidates.length, 1)} isValid={seatsAreValid} />
+          <SeatsInput value={rawNumWinners} onChange={setRawNumWinners} error={seatsError} />
 
           <TonalButton type="submit" className="w-full" disabled={(getElectionName.trim() == "") || (getCandidates.length < 1) || !seatsAreValid || createElectionMutation.isPending}>
             Save
@@ -109,31 +111,51 @@ const NameList: React.FC<{
 }
 
 
+/**
+ * Returns the error to show under the seats field, or null when it's fine.
+ * The candidate count is only checked once there are candidates, so filling in
+ * seats before adding candidates doesn't show an error the user can't act on
+ * yet (Save stays disabled until there are enough candidates either way).
+ */
+function seatsErrorFor(raw: string, candidateCount: number): string | null {
+  const seats = Number(raw)
+  if (raw.trim() === "" || !Number.isInteger(seats) || seats < 1) {
+    return "Enter a whole number, 1 or more."
+  }
+  if (candidateCount > 0 && seats > candidateCount) {
+    return candidateCount === 1
+      ? `There is only 1 candidate. Add more candidates or fill 1 seat.`
+      : `There are only ${candidateCount} candidates. Add more candidates or fill ${candidateCount} seats or fewer.`
+  }
+  return null
+}
+
 const SeatsInput: React.FC<{
   value: string,
   onChange: (value: string) => void,
-  max: number,
-  isValid: boolean,
-}> = ({ value, onChange, max, isValid }) => {
+  error: string | null,
+}> = ({ value, onChange, error }) => {
   const id = useId()
+  const isValid = error === null
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium text-on-surface-variant">Seats to fill</label>
+      {/* No max attribute: it would block the stepper arrows before enough
+          candidates are added. The candidate limit is shown as an error instead. */}
       <input
         id={id}
         type="number"
+        inputMode="numeric"
         min={1}
-        max={max}
+        step={1}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.currentTarget.value)}
         aria-describedby={`${id}-hint`}
         aria-invalid={!isValid}
-        className="px-4 py-2 rounded border border-outline bg-surface text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm w-24"
+        className={`px-4 py-2 rounded border bg-surface text-on-surface focus:outline-none focus:ring-2 focus:border-transparent text-sm w-24 ${isValid ? "border-outline focus:ring-primary" : "border-error focus:ring-error"}`}
       />
-      <p id={`${id}-hint`} className={`text-xs ${isValid ? "text-on-surface-variant" : "text-error"}`}>
-        {isValid
-          ? "How many candidates will be elected. This can't be changed once the election is created."
-          : `Choose between 1 and ${max}, the number of candidates.`}
+      <p id={`${id}-hint`} aria-live="polite" className={`text-xs ${isValid ? "text-on-surface-variant" : "text-error"}`}>
+        {error ?? "How many candidates will be elected. This can't be changed once the election is created."}
       </p>
     </div>
   )
