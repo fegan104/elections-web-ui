@@ -27,7 +27,7 @@ export default function Home() {
 
 const LandingPage = () => {
   return (
-    <main className="max-w-3xl mx-auto px-4 py-12 space-y-10 text-gray-800">
+    <main className="max-w-3xl mx-auto px-4 py-12 space-y-10 text-on-surface">
       <section className="space-y-4 text-center">
         <h1 className="text-3xl font-bold">Run Fair Elections with STV</h1>
         <p>
@@ -41,7 +41,7 @@ const LandingPage = () => {
         <p>
           With STV, voters <strong>rank candidates</strong> in order of preference.
         </p>
-        <blockquote className="bg-gray-50 border-l-4 border-gray-300 p-3 italic">
+        <blockquote className="bg-surface-container-low border-l-4 border-outline p-3 italic">
           1. Jamie<br />
           2. Alex<br />
           3. Taylor

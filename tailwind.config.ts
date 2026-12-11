@@ -1,5 +1,9 @@
 import type { Config } from "tailwindcss";
-import colors from "tailwindcss/colors"
+
+// Material 3 style color roles. Each role is a CSS variable holding space-separated
+// RGB channels (see src/app/globals.css), so light/dark values swap with
+// prefers-color-scheme and Tailwind opacity modifiers like bg-primary/10 still work.
+const role = (name: string) => `rgb(var(--color-${name}) / <alpha-value>)`;
 
 export default {
   content: [
@@ -10,13 +14,38 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: colors.neutral[50],
-        foreground: colors.neutral[900],
-        "primary": colors.blue[700],
-        "on-surface": "#121212",
-        "primary-container": colors.blue[100],
-        "secondary-container": "#DCE2F9",
-        "on-secondary-container": "#151B2C", 
+        background: role("background"),
+        foreground: role("foreground"),
+        primary: role("primary"),
+        "on-primary": role("on-primary"),
+        "primary-container": role("primary-container"),
+        "on-primary-container": role("on-primary-container"),
+        "secondary-container": role("secondary-container"),
+        "on-secondary-container": role("on-secondary-container"),
+        "tertiary-container": role("tertiary-container"),
+        "on-tertiary-container": role("on-tertiary-container"),
+        "success-container": role("success-container"),
+        "on-success-container": role("on-success-container"),
+        error: role("error"),
+        surface: role("surface"),
+        "on-surface": role("on-surface"),
+        "on-surface-variant": role("on-surface-variant"),
+        "surface-container-low": role("surface-container-low"),
+        "surface-container": role("surface-container"),
+        "surface-container-high": role("surface-container-high"),
+        "surface-container-highest": role("surface-container-highest"),
+        outline: role("outline"),
+        "outline-variant": role("outline-variant"),
+        "inverse-surface": role("inverse-surface"),
+        "inverse-on-surface": role("inverse-on-surface"),
+        "inverse-primary": role("inverse-primary"),
+        "chart-elected": role("chart-elected"),
+        "chart-continuing": role("chart-continuing"),
+        "chart-exhausted": role("chart-exhausted"),
+      },
+      // Bare `ring-1` (outlined buttons) uses the primary color, so it adapts to dark mode.
+      ringColor: {
+        DEFAULT: "rgb(var(--color-primary) / 0.5)",
       },
     },
   },

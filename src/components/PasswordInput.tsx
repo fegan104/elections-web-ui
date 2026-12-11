@@ -29,7 +29,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
   return (
     <div className={`flex flex-col ${className}`}>
       {label && (
-        <label htmlFor={name} className="mb-1 text-sm font-medium text-gray-700">
+        <label htmlFor={name} className="mb-1 text-sm font-medium text-on-surface-variant">
           {label}
         </label>
       )}
@@ -41,12 +41,12 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="flex-1 px-4 py-2 rounded border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition duration-200 text-sm pr-10" // Added pr-10 for icon spacing
+          className="flex-1 px-4 py-2 rounded border border-outline bg-surface text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition duration-200 text-sm pr-10" // Added pr-10 for icon spacing
         />
         <button
           type="button"
           onClick={togglePasswordVisibility}
-          className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-700"
+          className="absolute inset-y-0 right-0 flex items-center pr-3 text-on-surface-variant hover:text-on-surface"
           aria-label={showPassword ? 'Hide password' : 'Show password'}
         >
           {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}

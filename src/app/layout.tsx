@@ -33,7 +33,8 @@ export default function RootLayout({
 
         <meta name="description" content="Fair, proportional elections made simple with ranked-choice voting." />
         <meta name="author" content="Frank Egan" />
-        <meta name="theme-color" content="#3b82f6" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#3b82f6" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121318" />
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
         <meta name="apple-mobile-web-app-title" content="Cascade" />
@@ -44,7 +45,7 @@ export default function RootLayout({
       </head>
       <body className={`
           ${geistSans.variable} ${geistMono.variable} 
-          antialiased bg-background font-mono 
+          antialiased bg-background text-foreground font-mono 
           h-full overflow-hidden flex flex-col`}>
 
         <QueryProvider>

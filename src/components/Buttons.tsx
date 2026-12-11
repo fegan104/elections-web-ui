@@ -82,7 +82,7 @@ const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
         flex items-center justify-center gap-3
         transition-shadow hover:shadow-lg
         rounded-full px-5 py-3
-        bg-primary text-white shadow-md
+        bg-primary text-on-primary shadow-md
         ${isExtended ? "rounded-full" : "w-14 h-14 p-0"}
       `}
     >

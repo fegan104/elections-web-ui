@@ -61,17 +61,17 @@ export function ServiceWorkerRegistrar() {
       role="status"
       aria-live="polite"
       className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md
-        flex items-center gap-2 rounded-md bg-neutral-800 text-neutral-50 shadow-lg ps-4 pe-2 py-2"
+        flex items-center gap-2 rounded-md bg-inverse-surface text-inverse-on-surface shadow-lg ps-4 pe-2 py-2"
     >
       <span className="flex-1 text-sm">A new version is available.</span>
       <TextButton
-        className="!text-blue-200 hover:!bg-white/10"
+        className="!text-inverse-primary hover:!bg-inverse-on-surface/10"
         onClick={reload}
       >
         Reload
       </TextButton>
       <TextButton
-        className="!text-neutral-300 hover:!bg-white/10"
+        className="!text-inverse-on-surface/80 hover:!bg-inverse-on-surface/10"
         onClick={() => setWaiting(null)}
       >
         Dismiss

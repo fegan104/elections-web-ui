@@ -48,8 +48,8 @@ function rowsForRound(round: VoteCountingRound, order: ElectionCandidate[]): Cha
 }
 
 const barColor: Record<CandidateStatus, string> = {
-  elected: "bg-blue-800",
-  continuing: "bg-blue-400",
+  elected: "bg-chart-elected",
+  continuing: "bg-chart-continuing",
   eliminated: "bg-transparent",
 };
 
@@ -84,18 +84,18 @@ export const RoundBarChart: React.FC<{ rounds: VoteCountingRound[]; roundIndex: 
     <figure className="w-full" aria-label={`Votes per candidate in round ${round.roundNumber}`}>
       <figcaption className="text-sm font-semibold mb-1">Votes by candidate, round {round.roundNumber}</figcaption>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-600 mb-3">
-        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-blue-800" />Elected</span>
-        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-blue-400" />Continuing</span>
-        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-neutral-300" />Exhausted</span>
-        <span className="flex items-center gap-1"><span className="inline-block w-0.5 h-3 bg-neutral-700" />Quota ({formatVotes(round.quota)})</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-on-surface-variant mb-3">
+        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-chart-elected" />Elected</span>
+        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-chart-continuing" />Continuing</span>
+        <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-chart-exhausted" />Exhausted</span>
+        <span className="flex items-center gap-1"><span className="inline-block w-0.5 h-3 bg-on-surface-variant" />Quota ({formatVotes(round.quota)})</span>
       </div>
 
       <div className="relative">
         {/* Quota marker spans every row. Offset by the label column (w-24 + gap). */}
         <div className="absolute inset-y-0 left-[6.5rem] right-24 pointer-events-none" aria-hidden>
           <div
-            className="absolute inset-y-0 border-l-2 border-dashed border-neutral-700 transition-[left] duration-500 ease-out"
+            className="absolute inset-y-0 border-l-2 border-dashed border-on-surface-variant transition-[left] duration-500 ease-out"
             style={{ left: quotaLeft }}
           />
         </div>
@@ -113,7 +113,7 @@ export const RoundBarChart: React.FC<{ rounds: VoteCountingRound[]; roundIndex: 
               onBlur={() => setHoveredId(null)}
             >
               <span
-                className={`w-24 shrink-0 truncate text-sm text-right ${row.status === "eliminated" ? "text-neutral-400 line-through" : "text-neutral-900"}`}
+                className={`w-24 shrink-0 truncate text-sm text-right ${row.status === "eliminated" ? "text-on-surface-variant/60 line-through" : "text-on-surface"}`}
                 title={row.candidate.name}
               >
                 {row.candidate.name}
@@ -124,11 +124,11 @@ export const RoundBarChart: React.FC<{ rounds: VoteCountingRound[]; roundIndex: 
                   style={{ width: pct(row.votes) }}
                 />
                 <span
-                  className="absolute z-[1] top-0 h-5 ml-1 px-0.5 bg-white text-xs text-neutral-700 whitespace-nowrap flex items-center gap-0.5 transition-[left] duration-500 ease-out"
+                  className="absolute z-[1] top-0 h-5 ml-1 px-0.5 bg-surface text-xs text-on-surface-variant whitespace-nowrap flex items-center gap-0.5 transition-[left] duration-500 ease-out"
                   style={{ left: pct(row.votes) }}
                 >
                   {row.status === "eliminated" ? (
-                    <span className="text-neutral-400">Eliminated</span>
+                    <span className="text-on-surface-variant/60">Eliminated</span>
                   ) : (
                     <>
                       {formatVotes(row.votes)}
@@ -140,7 +140,7 @@ export const RoundBarChart: React.FC<{ rounds: VoteCountingRound[]; roundIndex: 
 
               {hoveredId === row.candidate.id ? (
                 <div className="absolute z-10 left-[6.5rem] right-0 bottom-full -mb-1 flex pointer-events-none">
-                  <div role="tooltip" className="px-2 py-1 rounded bg-neutral-900 text-white text-xs shadow">
+                  <div role="tooltip" className="px-2 py-1 rounded bg-inverse-surface text-inverse-on-surface text-xs shadow">
                     {tooltipFor(row)}
                   </div>
                 </div>
@@ -148,12 +148,12 @@ export const RoundBarChart: React.FC<{ rounds: VoteCountingRound[]; roundIndex: 
             </li>
           ))}
 
-          <li className="flex items-center gap-2 h-8 mt-1 pt-1 border-t border-neutral-200" aria-label={`Exhausted: ${formatVotes(round.exhausted)} votes`}>
-            <span className="w-24 shrink-0 text-sm text-right text-neutral-500 italic">Exhausted</span>
+          <li className="flex items-center gap-2 h-8 mt-1 pt-1 border-t border-outline-variant" aria-label={`Exhausted: ${formatVotes(round.exhausted)} votes`}>
+            <span className="w-24 shrink-0 text-sm text-right text-on-surface-variant italic">Exhausted</span>
             <div className="relative flex-1 h-5 mr-24">
-              <div className="h-5 rounded-r bg-neutral-300 transition-[width] duration-500 ease-out" style={{ width: pct(round.exhausted) }} />
+              <div className="h-5 rounded-r bg-chart-exhausted transition-[width] duration-500 ease-out" style={{ width: pct(round.exhausted) }} />
               <span
-                className="absolute z-[1] top-0 h-5 ml-1 px-0.5 bg-white text-xs text-neutral-500 flex items-center transition-[left] duration-500 ease-out"
+                className="absolute z-[1] top-0 h-5 ml-1 px-0.5 bg-surface text-xs text-on-surface-variant flex items-center transition-[left] duration-500 ease-out"
                 style={{ left: pct(round.exhausted) }}
               >
                 {formatVotes(round.exhausted)}

@@ -2,7 +2,7 @@ import React from "react";
 
 const AboutPage = () => {
   return (
-    <main className="max-w-3xl mx-auto px-4 py-12 space-y-10 text-gray-800">
+    <main className="max-w-3xl mx-auto px-4 py-12 space-y-10 text-on-surface">
       <section className="space-y-4">
         <h1 className="text-3xl font-bold text-center">About Single Transferable Vote</h1>
         <p>
@@ -41,7 +41,7 @@ const AboutPage = () => {
         <p>
           Suppose you’re electing 3 people. Voters might rank the candidates like this:
         </p>
-        <blockquote className="bg-gray-50 border-l-4 border-gray-300 p-3 italic">
+        <blockquote className="bg-surface-container-low border-l-4 border-outline p-3 italic">
           1. Jamie<br />
           2. Alex<br />
           3. Taylor
@@ -56,13 +56,13 @@ const AboutPage = () => {
         <p>
           We use the <strong>Droop Quota</strong>, which is:
         </p>
-        <div className="bg-gray-100 rounded p-3 font-mono text-sm">
+        <div className="bg-surface-container rounded p-3 font-mono text-sm">
           Quota = (Total valid votes ÷ (Number of seats + 1)) + 1
         </div>
         <p>
           For example, if there are 100 votes and 3 seats, the quota would be:
         </p>
-        <div className="bg-gray-50 rounded p-3 font-mono text-sm">
+        <div className="bg-surface-container-low rounded p-3 font-mono text-sm">
           (100 ÷ (3 + 1)) + 1 = 26
         </div>
         <p>
