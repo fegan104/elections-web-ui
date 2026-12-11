@@ -153,7 +153,7 @@ function VoteScreen() {
       <div className="text-center space-y-1">
         <h1 className="text-xl font-bold">{election.name}</h1>
         <p className="text-sm text-gray-700">
-          {election.numWinners != null ? `${election.numWinners} ${election.numWinners === 1 ? "seat" : "seats"} to fill. ` : ""}
+          {`${election.numWinners} ${election.numWinners === 1 ? "seat" : "seats"} to fill. `}
           Pick candidates in order of preference. You don&apos;t have to rank everyone.
         </p>
       </div>

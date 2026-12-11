@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
 import useFirebaseUser from './useFirebaseUser';
-import { useQueryElectionId, useQueryNumWinners } from './useQueryParams';
+import { useQueryElectionId } from './useQueryParams';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -110,13 +110,8 @@ async function fetchElection(electionId: ElectionId): Promise<Election> {
   return response.json();
 }
 
-async function fetchElectionResults(
-  electionId: ElectionId,
-  numWinners: number
-): Promise<ElectionWinnersResponse> {
-  const response = await fetch(
-    `${BASE_URL}elections/results?electionId=${electionId}&numWinners=${numWinners}`
-  );
+async function fetchElectionResults(electionId: ElectionId): Promise<ElectionWinnersResponse> {
+  const response = await fetch(`${BASE_URL}elections/results?electionId=${electionId}`);
 
   await throwIfNotOk(response);
 
@@ -175,10 +170,7 @@ async function postVote(
   return response;
 }
 
-async function closeElection(
-  electionId: ElectionId,
-  numWinners: number
-): Promise<ElectionWinnersResponse> {
+async function closeElection(electionId: ElectionId): Promise<ElectionWinnersResponse> {
   await auth.authStateReady();
   const idToken = await auth.currentUser?.getIdToken();
 
@@ -187,7 +179,7 @@ async function closeElection(
   }
 
   const response = await fetch(
-    `${BASE_URL}elections/close?electionId=${electionId}&numWinners=${numWinners}`,
+    `${BASE_URL}elections/close?electionId=${electionId}`,
     {
       method: 'POST',
       headers: {
@@ -255,25 +247,17 @@ export function useElection() {
 
 export function useElectionResults() {
   const electionIdQueryParam = useQueryElectionId();
-  const numWinnersQueryParam = useQueryNumWinners();
 
   return useQuery({
-    queryKey: [
-      'election-results',
-      electionIdQueryParam.data,
-      numWinnersQueryParam.data,
-    ],
+    queryKey: ['election-results', electionIdQueryParam.data],
     queryFn: () => {
       if (!electionIdQueryParam.data) {
         throw new Error("Hmm we can't find results for that election 🔎");
       }
-      return fetchElectionResults(
-        electionIdQueryParam.data,
-        numWinnersQueryParam.data
-      );
+      return fetchElectionResults(electionIdQueryParam.data);
     },
     // Run even without an id so a bad link surfaces an error instead of loading forever.
-    enabled: !electionIdQueryParam.isLoading && !numWinnersQueryParam.isLoading,
+    enabled: !electionIdQueryParam.isLoading,
     retry: electionIdQueryParam.data != null ? 3 : false,
   });
 }
@@ -317,14 +301,10 @@ export function useCloseElection() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ electionId, numWinners }: { electionId: ElectionId; numWinners: number }) =>
-      closeElection(electionId, numWinners),
+    mutationFn: ({ electionId }: { electionId: ElectionId }) => closeElection(electionId),
     onSuccess: (data, variables) => {
       // Update the cached results with the new data
-      queryClient.setQueryData(
-        ['election-results', variables.electionId, variables.numWinners],
-        data
-      );
+      queryClient.setQueryData(['election-results', variables.electionId], data);
       // Invalidate to ensure freshness
       queryClient.invalidateQueries({
         queryKey: ['election-results', variables.electionId],

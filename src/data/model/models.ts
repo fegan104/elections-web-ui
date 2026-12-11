@@ -9,8 +9,8 @@ export interface Election {
   candidates: ElectionCandidate[];
   voters: UserId[];
   administrators?: UserId[];
-  /** Seats to fill. Missing or null for elections created before seats were stored. */
-  numWinners?: number | null;
+  /** Seats to fill, fixed when the election is created. */
+  numWinners: number;
   /** Milliseconds since the epoch. */
   createdAt?: number;
 }

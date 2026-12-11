@@ -36,8 +36,13 @@ test.describe("Results for a closed election", () => {
     expect(winnersTop).toBeLessThan(chartTop);
 
     await expect(page.getByText("Anonymous (u2)")).toBeHidden();
-    await page.getByText("Voters (2)").click();
+    const voters = page.locator("summary", { hasText: "Voters (2)" });
+    const chevron = voters.locator("svg");
+    const closedTransform = await chevron.evaluate((el) => getComputedStyle(el).transform);
+    await voters.click();
     await expect(page.getByText("Anonymous (u2)")).toBeVisible();
+    // The trailing chevron flips when the section opens.
+    await expect.poll(() => chevron.evaluate((el) => getComputedStyle(el).transform)).not.toBe(closedTransform);
     await expect(page.getByRole("button", { name: "Close election" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Vote" })).toHaveCount(0);
   });
@@ -90,27 +95,6 @@ test.describe("Results for a closed election", () => {
 
     await row(page, "Alice").focus();
     await expect(page.getByRole("tooltip")).toHaveText("Alice: 40 votes (118% of quota), elected");
-  });
-
-  test("an election created before seats were stored can be re-run with another number of seats", async ({ page, api }) => {
-    await page.getByText("Count for a different number of seats").click();
-    const input = page.getByLabel("Number of seats");
-    await input.fill("");
-    await expect(page.getByRole("button", { name: "Re-run results" })).toBeDisabled();
-    await input.fill("3");
-    await page.getByRole("button", { name: "Re-run results" }).click();
-    await expect(page).toHaveURL(/numWinners=3/);
-    await expect.poll(() => api.calls("GET", "elections/results").some((r) => new URL(r.url()).searchParams.get("numWinners") === "3")).toBe(true);
-  });
-});
-
-test.describe("Results for a closed election with stored seats", () => {
-  test("shows the stored seats and offers no re-run", async ({ page, api }) => {
-    api.json("GET", "elections/results", closedResults({ numWinners: 2 }));
-    await page.goto("/view-results?electionId=e1");
-    await expect(chart(page)).toBeVisible();
-    await expect(page.getByText("2 seats · 4 candidates · 2 ballots cast")).toBeVisible();
-    await expect(page.getByText("Count for a different number of seats")).toHaveCount(0);
   });
 });
 
@@ -180,6 +164,7 @@ test.describe("Results for an open election", () => {
     await expect(chart(page)).toBeVisible();
     const request = api.calls("POST", "elections/close")[0];
     expect(new URL(request.url()).searchParams.get("electionId")).toBe("e1");
+    expect(new URL(request.url()).searchParams.has("numWinners")).toBe(false);
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
   });
 });
@@ -191,11 +176,13 @@ test.describe("Results edge cases", () => {
     await expect(page.getByText("HTTP error! status: 500")).toBeVisible({ timeout: 15_000 });
   });
 
-  test("a missing numWinners falls back to 1", async ({ page, api }) => {
+  test("results are requested by election only; the election decides the seats", async ({ page, api }) => {
     api.json("GET", "elections/results", closedResults());
-    await page.goto("/view-results?electionId=e1");
+    await page.goto("/view-results?electionId=e1&numWinners=5");
     await expect(chart(page)).toBeVisible();
-    expect(new URL(api.calls("GET", "elections/results")[0].url()).searchParams.get("numWinners")).toBe("1");
+    await expect(page.getByText("2 seats · 4 candidates · 2 ballots cast")).toBeVisible();
+    expect(new URL(api.calls("GET", "elections/results")[0].url()).searchParams.has("numWinners")).toBe(false);
+    await expect(page.getByText("Re-run results")).toHaveCount(0);
   });
 
   test("a one-round count disables both step buttons", async ({ page, api }) => {

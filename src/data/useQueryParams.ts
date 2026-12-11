@@ -27,24 +27,3 @@ export function useQueryElectionId(): QueryParamState<ElectionId | null> {
 
   return state
 }
-
-export function useQueryNumWinners(): QueryParamState<number> {
-  const queryParams = useSearchParams()
-  const [state, setState] = useState<QueryParamState<number>>({
-    data: 1,
-    isLoading: true,
-    failure: null,
-  })
-
-  useEffect(() => {
-    const parsedNumWinners = queryParams.get("numWinners")
-    if (parsedNumWinners !== undefined && parsedNumWinners != null && !isNaN(parseInt(parsedNumWinners))) {
-      setState({ data: parseInt(parsedNumWinners), isLoading: false, failure: null });
-    } else {
-      console.log("numWinenrs query param could not be parsed falling back to 1")
-      setState({ data: 1, isLoading: false, failure: null });
-    }
-  }, [queryParams]);
-
-  return state
-}

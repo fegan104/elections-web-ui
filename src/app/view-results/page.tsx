@@ -1,19 +1,18 @@
 "use client"
 import { TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
-import { TextInput } from "@/components/TextInput";
 import { useShareableVotingUrl } from "@/data/electionsClient";
 import { useElectionResults, useCloseElection, useCurrentUser } from "@/data/queries";
 import { analyticsEvents } from "@/data/firebaseClient";
 import { Election, ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
 import CircularProgress from "@/components/CircularProgress";
 import { Suspense, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ErrorMessage } from "@/components/ErrorMessage";
-import { useQueryNumWinners } from "@/data/useQueryParams";
 import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 
 export default function ViewResults() {
 
@@ -25,18 +24,15 @@ export default function ViewResults() {
 }
 
 function ViewResultsScreen() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const justCreated = searchParams.get("created") === "1";
-  const numWinnersQueryParam = useQueryNumWinners()
   const { data: response, isPending, error } = useElectionResults()
   const { data: currentUser } = useCurrentUser()
   const closeElectionMutation = useCloseElection()
 
   const handleCloseElection = async () => {
     if (!response?.election?.id) return
-    // Elections with stored seats ignore this; older ones are counted for the seats in the URL.
-    closeElectionMutation.mutate({ electionId: response.election.id, numWinners: numWinnersQueryParam.data })
+    closeElectionMutation.mutate({ electionId: response.election.id })
   }
 
   const isAdmin = response != null && currentUser != null &&
@@ -54,10 +50,7 @@ function ViewResultsScreen() {
           onCloseElection={handleCloseElection}
           isClosing={closeElectionMutation.isPending}
           closeError={closeElectionMutation.error?.message ?? null}
-          numWinners={numWinnersQueryParam.data}
-          onUpdateNumWinners={(newValue) => {
-            router.replace(`/view-results?electionId=${response.election.id}&numWinners=${newValue}`)
-          }} />
+        />
       ) : <></>}
     </div>
   )
@@ -70,17 +63,14 @@ interface ElectionResultsProps {
   onCloseElection: () => void;
   isClosing: boolean;
   closeError: string | null;
-  numWinners: number;
-  onUpdateNumWinners: (winners: number) => void;
 }
 
 const formatNumber = (value: number) => new Intl.NumberFormat("en-US").format(value)
 const plural = (count: number, one: string, many: string) => `${formatNumber(count)} ${count === 1 ? one : many}`
 
-const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCreated, onCloseElection, isClosing, closeError, numWinners, onUpdateNumWinners }) => {
+const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCreated, onCloseElection, isClosing, closeError }) => {
   const { election, voters, voteCountingResponse } = data
-  // Elections created before seats were stored take them from the URL.
-  const seats = election.numWinners ?? numWinners
+  const seats = election.numWinners
 
   return (
     <div className="flex flex-col items-center w-full space-y-4">
@@ -132,35 +122,26 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
           </>
         ) : <></>}
 
-        <Card className="space-y-2">
-          <details>
-            <summary className="cursor-pointer font-bold">Candidates ({election.candidates.length})</summary>
-            <ul className="list-disc list-inside my-2">
+        <Card className="divide-y divide-gray-200 py-1">
+          <Collapsible title={`Candidates (${election.candidates.length})`}>
+            <ul className="list-disc list-inside">
               {election.candidates.map((candidate) => (
                 <li key={candidate.id} className="text-sm">
                   {candidate.name}
                 </li>
               ))}
             </ul>
-          </details>
+          </Collapsible>
 
-          <details>
-            <summary className="cursor-pointer font-bold">Voters ({voters.length})</summary>
-            <ul className="list-disc list-inside my-2">
+          <Collapsible title={`Voters (${voters.length})`}>
+            <ul className="list-disc list-inside">
               {voters.map((voter) => (
                 <li key={voter.id} className="text-sm">
                   {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
                 </li>
               ))}
             </ul>
-          </details>
-
-          {(voteCountingResponse != null && election.numWinners == null) ? (
-            <details>
-              <summary className="cursor-pointer font-bold">Count for a different number of seats</summary>
-              <RecountForm numWinners={numWinners} onUpdateNumWinners={onUpdateNumWinners} />
-            </details>
-          ) : <></>}
+          </Collapsible>
         </Card>
       </div>
     </div>
@@ -276,22 +257,18 @@ const CloseElectionControl: React.FC<{ onCloseElection: () => void, isClosing: b
   )
 }
 
-const RecountForm: React.FC<{ numWinners: number, onUpdateNumWinners: (winners: number) => void }> = ({ numWinners, onUpdateNumWinners }) => {
-  const [rawNumWinners, setRawNumWinners] = useState(numWinners.toString())
-  return (
-    <div className="mt-2 space-y-2">
-      <p className="text-sm">This election was created before the number of seats was saved with it. These are the results for {plural(numWinners, "seat", "seats")}.</p>
-      <TextInput label="Number of seats" type="number" value={rawNumWinners} onChange={setRawNumWinners} />
-      <TonalButton className="w-full" disabled={isNaN(parseInt(rawNumWinners))} onClick={() => {
-        if (!isNaN(parseInt(rawNumWinners))) {
-          onUpdateNumWinners(parseInt(rawNumWinners))
-        }
-      }}>
-        Re-run results
-      </TonalButton>
+/** A Material-style expandable section: title on the left, a chevron on the right that flips when open. */
+const Collapsible: React.FC<{ title: string, children: React.ReactNode }> = ({ title, children }) => (
+  <details className="group">
+    <summary className="flex items-center justify-between gap-2 cursor-pointer list-none py-3 font-bold rounded-md hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+      <span>{title}</span>
+      <ChevronDown size={20} aria-hidden="true" className="shrink-0 transition-transform duration-200 group-open:rotate-180" />
+    </summary>
+    <div className="pb-3">
+      {children}
     </div>
-  )
-}
+  </details>
+)
 
 const VotingRoundsViewer: React.FC<{ rounds: VoteCountingRound[] }> = ({ rounds }) => {
   const [currentRoundIndex, setCurrentRoundIndex] = useState<number>(0);

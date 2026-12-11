@@ -180,7 +180,7 @@ export const CARMEN = candidate("c", "Carmen");
 export const DMITRI = candidate("d", "Dmitri");
 
 export function makeElection(overrides: Partial<Election> = {}): Election {
-  return { id: "e1", name: "Board election", isOpen: true, candidates: [ALICE, BOB, CARMEN, DMITRI], voters: [], administrators: ["someone-else"], ...overrides };
+  return { id: "e1", name: "Board election", isOpen: true, candidates: [ALICE, BOB, CARMEN, DMITRI], voters: [], administrators: ["someone-else"], numWinners: 1, ...overrides };
 }
 
 type Row = [typeof ALICE, number];
@@ -198,10 +198,10 @@ export const FOUR_ROUNDS = [
   round(4, 34, "FinishCounting", 5, [[ALICE, 40], [BOB, 36]], [[CARMEN, 25]]),
 ];
 
-/** Closed 2-seat results. Without `numWinners` the election is one created before seats were stored. */
+/** Closed 2-seat results. */
 export function closedResults(overrides: Partial<Election> = {}): ElectionWinnersResponse {
   return {
-    election: makeElection({ isOpen: false, voters: ["u1", "u2"], ...overrides }),
+    election: makeElection({ isOpen: false, voters: ["u1", "u2"], numWinners: 2, ...overrides }),
     voters: [{ id: "u1", name: "Pat" }, { id: "u2", name: "" }],
     voteCountingResponse: { winners: [{ candidate: ALICE, votes: 40 }, { candidate: BOB, votes: 36 }], exhausted: 5, rounds: FOUR_ROUNDS },
   };
