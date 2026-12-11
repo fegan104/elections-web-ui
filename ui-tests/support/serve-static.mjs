@@ -1,5 +1,5 @@
 // Minimal static file server for the Next.js export in `out/`, with clean URLs
-// (`/vote` -> `vote.html`) to match Firebase Hosting. Used only by the e2e tests.
+// (`/vote` -> `vote.html`) to match Firebase Hosting. Used only by the UI tests.
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
@@ -7,7 +7,7 @@ import { extname, join, normalize, resolve } from "node:path";
 const root = resolve(process.argv[2] ?? "out");
 const port = Number(process.argv[3] ?? 3100);
 const types = {
-  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json",
   ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".txt": "text/plain",
   ".woff2": "font/woff2", ".woff": "font/woff",
 };

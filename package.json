@@ -4,12 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build",
+    "build": "next build && serwist build serwist.config.mjs",
     "start": "next start",
     "lint": "next lint",
     "deploy": "firebase deploy --only hosting",
-    "test:e2e": "next build && playwright test",
-    "test:e2e:only": "playwright test"
+    "test:ui": "npm run build && playwright test",
+    "test:ui:only": "playwright test",
+    "typecheck:sw": "tsc -p sw/tsconfig.json"
   },
   "dependencies": {
     "@dnd-kit/accessibility": "^3.1.1",
@@ -27,12 +28,15 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@playwright/test": "^1.63.0",
+    "@serwist/cli": "^9.6.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "15.1.7",
     "postcss": "^8",
+    "serwist": "^9.6.0",
     "tailwindcss": "^3.4.1",
     "typescript": "^5"
   }

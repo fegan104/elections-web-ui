@@ -7,6 +7,7 @@ import { TextButton, TonalButton } from "@/components/Buttons";
 import { PlusCircle, UserCircle } from "lucide-react";
 import Link from "next/link";
 import { QueryProvider } from "@/components/QueryProvider";
+import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -33,6 +34,9 @@ export default function RootLayout({
         <meta name="description" content="Fair, proportional elections made simple with ranked-choice voting." />
         <meta name="author" content="Frank Egan" />
         <meta name="theme-color" content="#3b82f6" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+        <meta name="apple-mobile-web-app-title" content="Cascade" />
 
         <meta property="og:title" content="cascade-elections." />
         <meta property="og:description" content="Fair, proportional elections made simple with ranked-choice voting." />
@@ -48,6 +52,7 @@ export default function RootLayout({
             {children}
           </Scaffold>
         </QueryProvider>
+        <ServiceWorkerRegistrar />
 
       </body>
     </html>

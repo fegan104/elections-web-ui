@@ -24,12 +24,12 @@ When developing the API urls are automatically set by .env files to point to `lo
 
 ## UI Tests
 
-End-to-end tests live in `e2e/` and use [Playwright](https://playwright.dev). They run against the production static build, with the elections API and Firebase Auth mocked in the browser, so no backend or network is needed.
+UI tests live in `ui-tests/` and use [Playwright](https://playwright.dev). They run against the production static build, with the elections API and Firebase Auth mocked in the browser, so no backend or network is needed.
 
 ```bash
 npx playwright install chromium   # once
-npm run test:e2e                  # build, then run every test
-npm run test:e2e:only             # re-run against the existing out/ build
+npm run test:ui                   # build, then run every test
+npm run test:ui:only              # re-run against the existing out/ build
 npx playwright test --ui          # interactive runner
 ```
 
