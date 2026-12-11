@@ -14,6 +14,9 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:3100",
     trace: "off",
+    // The app's service worker would answer requests before the per-test mocks see them.
+    // e2e/pwa.spec.ts turns it back on to test the service worker itself.
+    serviceWorkers: "block",
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

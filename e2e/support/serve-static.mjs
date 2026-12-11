@@ -7,7 +7,7 @@ import { extname, join, normalize, resolve } from "node:path";
 const root = resolve(process.argv[2] ?? "out");
 const port = Number(process.argv[3] ?? 3100);
 const types = {
-  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json",
   ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".txt": "text/plain",
   ".woff2": "font/woff2", ".woff": "font/woff",
 };
