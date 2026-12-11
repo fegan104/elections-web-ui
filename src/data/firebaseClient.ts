@@ -3,9 +3,18 @@ import { initializeApp } from "firebase/app";
 import { getAnalytics, logEvent, isSupported, setUserId, Analytics } from "firebase/analytics";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, User, sendPasswordResetEmail } from "firebase/auth";
 
+/** The app's own domain on Firebase Hosting. */
+const APP_HOST = "elections.frankegan.com";
+
 const firebaseConfig = {
   apiKey: "AIzaSyAjc6i6pxqMWTESadK-_Vx987eqsWvxFhA",
-  authDomain: "scottish-stv.firebaseapp.com",
+  // Google sign-in finishes on <authDomain>/__/auth/handler. On the live site that is our own domain
+  // (Firebase Hosting serves the handler there too), so the sign-in result is first-party storage:
+  // redirect sign-in keeps working in Safari, in phone browsers that block third-party storage and in
+  // the installed app. Anywhere else (localhost, preview channels) falls back to the default domain.
+  authDomain: typeof window !== "undefined" && window.location.hostname === APP_HOST
+    ? APP_HOST
+    : "scottish-stv.firebaseapp.com",
   projectId: "scottish-stv",
   storageBucket: "scottish-stv.firebasestorage.app",
   messagingSenderId: "747477139031",

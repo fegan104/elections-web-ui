@@ -7,6 +7,7 @@ import { TextInput } from "@/components/TextInput";
 import { PasswordInput } from "@/components/PasswordInput";
 import { TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
+import { GoogleSignInButton, OrDivider } from "@/components/GoogleSignInButton";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { analyticsEvents } from "@/data/firebaseClient";
 import { useQueryElectionId } from "@/data/useQueryParams";
@@ -64,6 +65,8 @@ function CreateAccountContent() {
     <div className="w-full flex justify-center">
       <Card className="space-y-4 md:w-[512px] sm:w-full">
         <h2>Register a new account</h2>
+        <GoogleSignInButton />
+        <OrDivider />
         <form action={handleSignUp} className="space-y-4">
           <TextInput value={email} onChange={(e) => setEmail(e)} label="Email" />
           <PasswordInput value={password} onChange={(e) => setPassword(e)} label="Password" />
