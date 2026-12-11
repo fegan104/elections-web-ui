@@ -3,15 +3,17 @@ import { TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
 import { TextInput } from "@/components/TextInput";
 import { useShareableVotingUrl } from "@/data/electionsClient";
-import { useElectionResults, useCloseElection } from "@/data/queries";
+import { useElectionResults, useCloseElection, useCurrentUser } from "@/data/queries";
 import { analyticsEvents } from "@/data/firebaseClient";
-import { ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
+import { Election, ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
 import CircularProgress from "@/components/CircularProgress";
-import { forwardRef, Ref, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { useQueryNumWinners } from "@/data/useQueryParams";
 import { RoundBarChart } from "@/components/RoundBarChart";
+import { QRCodeSVG } from "qrcode.react";
+import Link from "next/link";
 
 export default function ViewResults() {
 
@@ -24,25 +26,34 @@ export default function ViewResults() {
 
 function ViewResultsScreen() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const justCreated = searchParams.get("created") === "1";
   const numWinnersQueryParam = useQueryNumWinners()
   const { data: response, isPending, error } = useElectionResults()
+  const { data: currentUser } = useCurrentUser()
   const closeElectionMutation = useCloseElection()
 
   const handleCloseElection = async () => {
     if (!response?.election?.id) return
-    closeElectionMutation.mutate({ electionId: response.election.id, numWinners: 1 })
+    // Elections with stored seats ignore this; older ones are counted for the seats in the URL.
+    closeElectionMutation.mutate({ electionId: response.election.id, numWinners: numWinnersQueryParam.data })
   }
 
-  const isLoading = isPending || closeElectionMutation.isPending
+  const isAdmin = response != null && currentUser != null &&
+    (response.election.administrators ?? []).includes(currentUser.id)
 
   return (
     <div>
-      {isLoading ? <CircularProgress /> : <></>}
+      {isPending ? <CircularProgress /> : <></>}
       {error ? (<ErrorMessage> {error.message} </ErrorMessage>) : <></>}
       {response != null ? (
         <ElectionResults
           data={response}
+          isAdmin={isAdmin}
+          justCreated={justCreated}
           onCloseElection={handleCloseElection}
+          isClosing={closeElectionMutation.isPending}
+          closeError={closeElectionMutation.error?.message ?? null}
           numWinners={numWinnersQueryParam.data}
           onUpdateNumWinners={(newValue) => {
             router.replace(`/view-results?electionId=${response.election.id}&numWinners=${newValue}`)
@@ -54,155 +65,155 @@ function ViewResultsScreen() {
 
 interface ElectionResultsProps {
   data: ElectionWinnersResponse;
+  isAdmin: boolean;
+  justCreated: boolean;
   onCloseElection: () => void;
+  isClosing: boolean;
+  closeError: string | null;
   numWinners: number;
   onUpdateNumWinners: (winners: number) => void;
 }
 
-const ElectionResults: React.FC<ElectionResultsProps> = ({ data, onCloseElection, numWinners, onUpdateNumWinners }) => {
-  const dialogRef = useRef<ShareDialogRef>(null);
+const formatNumber = (value: number) => new Intl.NumberFormat("en-US").format(value)
+const plural = (count: number, one: string, many: string) => `${formatNumber(count)} ${count === 1 ? one : many}`
+
+const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCreated, onCloseElection, isClosing, closeError, numWinners, onUpdateNumWinners }) => {
   const { election, voters, voteCountingResponse } = data
-  const [rawNumWinners, setRawNumWinners] = useState(numWinners.toString())
-  const shareableVotingUrl = useShareableVotingUrl(election)
-
-
-  const onShareVotingLink = () => {
-    dialogRef.current?.open()
-  }
+  // Elections created before seats were stored take them from the URL.
+  const seats = election.numWinners ?? numWinners
 
   return (
-    <div className="flex flex-col items-center justify-center w-full space-y-4">
-      <Card className="w-fit max-w-[512px]">
-        <div className="p-3 space-y-2 w-fit">
-          <h2 className="text-lg font-bold">Results for {election.name}</h2>
-
-          <div>
-            <span className="text-base font-bold">Status: </span>
-            <span className="text-base">{election.isOpen ? "Open" : "Closed"}</span>
+    <div className="flex flex-col items-center w-full space-y-4">
+      <div className="w-full max-w-[560px] space-y-4">
+        <Card className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold flex-1">{election.name}</h1>
+            <StatusBadge isOpen={election.isOpen} />
           </div>
+          <p className="text-sm text-gray-700">
+            {plural(seats, "seat", "seats")} · {plural(election.candidates.length, "candidate", "candidates")} · {plural(voters.length, "ballot", "ballots")} cast
+          </p>
+        </Card>
 
-          <div>
-            <h4 className="font-bold">Candidates</h4>
-            <ul className="list-disc list-inside my-1">
+        {election.isOpen ? (
+          <OpenElection
+            election={election}
+            isAdmin={isAdmin}
+            justCreated={justCreated}
+            onCloseElection={onCloseElection}
+            isClosing={isClosing}
+            closeError={closeError}
+          />
+        ) : <></>}
+
+        {voteCountingResponse != null ? (
+          <>
+            <Card className="space-y-2">
+              <h2 className="text-lg font-bold">{voteCountingResponse.winners.length === 1 ? "Winner" : "Winners"}</h2>
+              <ol className="space-y-1" aria-label="Winners">
+                {voteCountingResponse.winners.map((winner) => (
+                  <li key={winner.candidate.id} className="flex items-baseline justify-between gap-4 rounded-md bg-primary-container px-3 py-2">
+                    <span className="font-bold text-lg break-words min-w-0">{winner.candidate.name}</span>
+                    <span className="text-sm whitespace-nowrap">{formatNumber(winner.votes)} votes</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-sm text-gray-700">Exhausted votes: {formatNumber(voteCountingResponse.exhausted)}</p>
+            </Card>
+
+            {voteCountingResponse.rounds.length > 0 ? (
+              <div className="space-y-2">
+                <h2 className="text-lg font-bold">Step-by-Step</h2>
+                <Card>
+                  <VotingRoundsViewer rounds={voteCountingResponse.rounds} />
+                </Card>
+              </div>
+            ) : <></>}
+          </>
+        ) : <></>}
+
+        <Card className="space-y-2">
+          <details>
+            <summary className="cursor-pointer font-bold">Candidates ({election.candidates.length})</summary>
+            <ul className="list-disc list-inside my-2">
               {election.candidates.map((candidate) => (
                 <li key={candidate.id} className="text-sm">
                   {candidate.name}
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
 
-          <div>
-            <h4 className="font-bold">Voters: {voters.length} total vote(s)</h4>
-            <ul className="list-disc list-inside gap-4">
+          <details>
+            <summary className="cursor-pointer font-bold">Voters ({voters.length})</summary>
+            <ul className="list-disc list-inside my-2">
               {voters.map((voter) => (
                 <li key={voter.id} className="text-sm">
                   {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
 
-          {/* Section for closed election with winners */}
-          <div className={`${voteCountingResponse == null ? "hidden" : ""}`}>
-            <div className="mb-4">
-              <h3 className="font-semibold">Winners:</h3>
-              <ul className="list-disc list-inside">
-                {voteCountingResponse?.winners.map((winner) => (
-                  <li key={winner.candidate.id}>
-                    {winner.candidate.name} — {new Intl.NumberFormat("en-US").format(winner.votes)} votes
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <p className="mb-4">Exhausted votes: {voteCountingResponse?.exhausted}</p>
-
-            <div className="mt-2 space-y-2">
-              <h2 className="text-lg font-bold">Details</h2>
-              <p className="text-sm">{`These are the results for the top ${numWinners} candidates. Would you like to find the results for another number of winners?`}</p>
-              <TextInput label="Alternative Number of Winners" type="number" value={rawNumWinners} onChange={(entry) => {
-                setRawNumWinners(entry)
-              }}
-              />
-              <TonalButton className="w-full" disabled={isNaN(parseInt(rawNumWinners))} onClick={() => {
-                if (!isNaN(parseInt(rawNumWinners))) {
-                  onUpdateNumWinners(parseInt(rawNumWinners))
-                }
-              }}>
-                Re-run results
-              </TonalButton>
-            </div>
-
-          </div>
-
-          {/* Section for open election with ongoing voting. */}
-          <div className={`${voteCountingResponse != null ? "hidden" : ""} space-y-2 flex flex-col text-sm`}>
-            <p>This eleciton is still open for voting. In order to begin counting the votes you must first close the election.</p>
-            <TonalButton onClick={onShareVotingLink}>
-              Share voting link
-            </TonalButton>
-            <TonalButton onClick={onCloseElection}>
-              Close election
-            </TonalButton>
-          </div>
-        </div>
-      </Card>
-
-      {(data.voteCountingResponse?.rounds ? (
-        <div className="w-full max-w-[512px]">
-          <h1 className="text-lg font-bold">Step-by-Step</h1>
-          <Card className="">
-            <VotingRoundsViewer rounds={data.voteCountingResponse.rounds} />
-          </Card>
-        </div>
-      ) : <></>)}
-
-
-      <ShareDialog textToCopy={shareableVotingUrl} ref={dialogRef} />
+          {(voteCountingResponse != null && election.numWinners == null) ? (
+            <details>
+              <summary className="cursor-pointer font-bold">Count for a different number of seats</summary>
+              <RecountForm numWinners={numWinners} onUpdateNumWinners={onUpdateNumWinners} />
+            </details>
+          ) : <></>}
+        </Card>
+      </div>
     </div>
   );
 };
 
-export type ShareDialogRef = {
-  open: () => void;
-  close: () => void;
-};
+const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
+  <span className={`text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 ${isOpen ? "bg-green-100 text-green-900" : "bg-gray-200 text-gray-800"}`}>
+    {isOpen ? "Open" : "Closed"}
+  </span>
+)
 
-type ShareDialogProps = {
-  textToCopy: string,
-};
+const OpenElection: React.FC<{
+  election: Election,
+  isAdmin: boolean,
+  justCreated: boolean,
+  onCloseElection: () => void,
+  isClosing: boolean,
+  closeError: string | null,
+}> = ({ election, isAdmin, justCreated, onCloseElection, isClosing, closeError }) => {
+  return (
+    <>
+      {isAdmin ? (
+        <Card className="space-y-3">
+          <h2 className="text-lg font-bold">{justCreated ? "Your election is ready" : "Invite voters"}</h2>
+          <p className="text-sm">Share this link with voters. Each person can vote once.</p>
+          <SharePanel election={election} />
+        </Card>
+      ) : <></>}
 
-const ShareDialog = forwardRef(function AppDialog(
-  { textToCopy }: ShareDialogProps,
-  ref: Ref<ShareDialogRef>,
-) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
+      <Card className="space-y-3">
+        <p className="text-sm">
+          {isAdmin
+            ? "Voting is open. When everyone has voted, close the election to count the ballots and show the results."
+            : "Voting is open. Results will appear here once the organizer closes the election."}
+        </p>
+        <Link href={`/vote?electionId=${election.id}`}>
+          <TonalButton className="w-full">Vote</TonalButton>
+        </Link>
+        {isAdmin ? <CloseElectionControl onCloseElection={onCloseElection} isClosing={isClosing} /> : <></>}
+        {closeError ? <ErrorMessage>{closeError}</ErrorMessage> : <></>}
+      </Card>
+    </>
+  )
+}
+
+const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
+  const shareableVotingUrl = useShareableVotingUrl(election)
   const [copied, setCopied] = useState(false);
-
-  useImperativeHandle(ref, () => ({
-    open: () => dialogRef.current?.showModal(),
-    close: () => dialogRef.current?.close(),
-  }));
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    const handleClick = (e: MouseEvent) => {
-      // If clicked directly on the <dialog> element (the backdrop), close it
-      if (e.target === dialog) {
-        dialog.close();
-      }
-    };
-
-    dialog.addEventListener("click", handleClick);
-    return () => dialog.removeEventListener("click", handleClick);
-  }, []);
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(textToCopy);
+      await navigator.clipboard.writeText(shareableVotingUrl);
       analyticsEvents.trackShare()
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -212,25 +223,75 @@ const ShareDialog = forwardRef(function AppDialog(
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="rounded-xl shadow-lg p-6 mx-6 sm:mx-auto max-w-md backdrop:bg-black/50"
-    >
-      <h2 className="text-xl font-semibold mb-4">Copy to Clipboard</h2>
-      <div className="bg-gray-100 rounded p-2 mb-4 text-sm break-all">
-        {textToCopy}
-      </div>
-      <div className="flex justify-end space-x-2">
-        <TextButton className="ring-1" onClick={() => dialogRef.current?.close()}>
-          Cancel
-        </TextButton>
-        <TonalButton onClick={handleCopy}>
-          {copied ? "Copied!" : "Copy"}
+    <div className="flex flex-col sm:flex-row gap-4 items-center">
+      <div className="flex-1 w-full space-y-2 min-w-0">
+        <label className="text-sm font-medium text-gray-700" htmlFor="voting-link">Voting link</label>
+        <input
+          id="voting-link"
+          readOnly
+          value={shareableVotingUrl}
+          onFocus={(e) => e.target.select()}
+          className="w-full px-3 py-2 rounded border border-gray-300 bg-gray-50 text-sm"
+        />
+        <TonalButton className="w-full" onClick={handleCopy}>
+          {copied ? "Copied!" : "Copy link"}
         </TonalButton>
       </div>
-    </dialog>
-  );
-});
+      {shareableVotingUrl.startsWith("http") ? (
+        <QRCodeSVG
+          value={shareableVotingUrl}
+          size={128}
+          role="img"
+          aria-label="QR code for the voting link"
+          className="shrink-0"
+        />
+      ) : <></>}
+    </div>
+  )
+}
+
+const CloseElectionControl: React.FC<{ onCloseElection: () => void, isClosing: boolean }> = ({ onCloseElection, isClosing }) => {
+  const [confirming, setConfirming] = useState(false)
+
+  if (isClosing) {
+    return <CircularProgress size={24} />
+  }
+
+  if (!confirming) {
+    return (
+      <TextButton className="w-full ring-1" onClick={() => setConfirming(true)}>
+        Close election
+      </TextButton>
+    )
+  }
+
+  return (
+    <div role="group" aria-label="Confirm closing the election" className="rounded-md border border-gray-300 p-3 space-y-2">
+      <p className="text-sm font-medium">Close voting now? No more ballots will be accepted, and this can&apos;t be undone.</p>
+      <div className="flex gap-2 justify-end">
+        <TextButton className="ring-1" onClick={() => setConfirming(false)}>Cancel</TextButton>
+        <TonalButton onClick={onCloseElection}>Close and count</TonalButton>
+      </div>
+    </div>
+  )
+}
+
+const RecountForm: React.FC<{ numWinners: number, onUpdateNumWinners: (winners: number) => void }> = ({ numWinners, onUpdateNumWinners }) => {
+  const [rawNumWinners, setRawNumWinners] = useState(numWinners.toString())
+  return (
+    <div className="mt-2 space-y-2">
+      <p className="text-sm">This election was created before the number of seats was saved with it. These are the results for {plural(numWinners, "seat", "seats")}.</p>
+      <TextInput label="Number of seats" type="number" value={rawNumWinners} onChange={setRawNumWinners} />
+      <TonalButton className="w-full" disabled={isNaN(parseInt(rawNumWinners))} onClick={() => {
+        if (!isNaN(parseInt(rawNumWinners))) {
+          onUpdateNumWinners(parseInt(rawNumWinners))
+        }
+      }}>
+        Re-run results
+      </TonalButton>
+    </div>
+  )
+}
 
 const VotingRoundsViewer: React.FC<{ rounds: VoteCountingRound[] }> = ({ rounds }) => {
   const [currentRoundIndex, setCurrentRoundIndex] = useState<number>(0);

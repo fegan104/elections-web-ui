@@ -22,14 +22,14 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import CircularProgress from "@/components/CircularProgress";
 import { ElectionCandidate, ElectionId } from "@/data/model/models";
-import { useElection, useSendVote } from "@/data/queries";
+import { ApiError, useCurrentUser, useElection, useSendVote } from "@/data/queries";
 import { TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
 import useFirebaseUser from "@/data/useFirebaseUser";
 import { analyticsEvents } from "@/data/firebaseClient";
 import Link from "next/link";
 import { User } from "firebase/auth";
-import CandidateNameListItem from "@/components/CandidateNameListItem";
+import { ArrowDown, ArrowUp, Check, X } from "lucide-react";
 
 export default function Vote() {
   return (
@@ -43,8 +43,9 @@ function VoteScreen() {
   const { data: election, isPending, error } = useElection()
   const sendVoteMutation = useSendVote()
   const { status, user } = useFirebaseUser()
+  const { data: currentUser } = useCurrentUser()
   const [items, setItems] = useState<ElectionCandidate[]>([]);
-  const [submissionState, setSubmissionState] = useState<boolean | null>(null)
+  const [submitted, setSubmitted] = useState(false)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 10 } }),
@@ -57,16 +58,19 @@ function VoteScreen() {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     const itemIds = items.map(it => it.id)
-
-    if (active.id !== over?.id) {
-      const oldIndex = itemIds.indexOf(active.id as string);
-      const newIndex = itemIds.indexOf(over?.id as string);
-      setItems(arrayMove(items, oldIndex, newIndex));
-    }
+    const oldIndex = itemIds.indexOf(active.id as string);
+    const newIndex = itemIds.indexOf(over.id as string);
+    setItems(arrayMove(items, oldIndex, newIndex));
   };
 
   const removeSelecteditem = (id: string) => {
     setItems(items.filter((it) => it.id != id))
+  }
+
+  const moveItem = (index: number, offset: number) => {
+    const target = index + offset
+    if (target < 0 || target >= items.length) return
+    setItems(arrayMove(items, index, target))
   }
 
   const onAddCandidateToRankingList = (item: ElectionCandidate) => {
@@ -89,24 +93,22 @@ function VoteScreen() {
       { electionId, rankings: items },
       {
         onSuccess: () => {
-          setSubmissionState(true)
+          setSubmitted(true)
           analyticsEvents.trackVote()
         },
-        onError: () => {
-          setSubmissionState(false)
-        }
       }
     )
   }
 
-  if (submissionState === true && election) {
+  const errorCode = sendVoteMutation.error instanceof ApiError ? sendVoteMutation.error.code : null
+
+  if (submitted && election) {
     return (
-      <div className="flex flex-col items-center justify-center gap-4">
-        <h3>Your ballot was submitted successfully ✅</h3>
-        <Link passHref href={`/view-results?electionId=${election.id}`}>
-          <TonalButton>View election results</TonalButton>
-        </Link>
-      </div>
+      <VoteMessage
+        title="Your ballot was submitted successfully ✅"
+        detail="Thanks for voting. Results will be shown once the organizer closes the election."
+        electionId={election.id}
+      />
     )
   }
 
@@ -117,55 +119,132 @@ function VoteScreen() {
   if (error) {
     return (
       <div>
-        <h3 className="flex justify-center">Hmmn we can&apos;t find that election 🤔</h3>
+        <h3 className="flex justify-center">We can&apos;t find that election 🤔</h3>
       </div>
     )
   }
 
-  if (election) {
+  if (!election) return null
+
+  if (!election.isOpen || errorCode === "election_closed") {
     return (
-      <div className="space-y-2">
-        <div className="flex justify-center">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-fill md:w-fit">
-
-            {CandidateNamesCard(election.candidates, items, onAddCandidateToRankingList)}
-
-            {BallotCard(sensors, handleDragEnd, items, removeSelecteditem, status, castVote, user, election.id, sendVoteMutation.isPending)}
-          </div>
-
-        </div>
-        <div className={`flex justify-center ${(submissionState === false) ? "" : "hidden"}`}>
-          There was a problem submitting youre ballot. Try again.
-        </div>
-      </div>
+      <VoteMessage
+        title="This election is closed"
+        detail="Voting has ended, so it no longer accepts ballots."
+        electionId={election.id}
+      />
     )
   }
+
+  const hasVoted = errorCode === "already_voted" ||
+    (status === "authenticated" && currentUser != null && election.voters.includes(currentUser.id))
+  if (hasVoted) {
+    return (
+      <VoteMessage
+        title="You've already voted in this election"
+        detail="Each person can vote once. Results will be shown once the organizer closes the election."
+        electionId={election.id}
+      />
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="text-center space-y-1">
+        <h1 className="text-xl font-bold">{election.name}</h1>
+        <p className="text-sm text-gray-700">
+          {election.numWinners != null ? `${election.numWinners} ${election.numWinners === 1 ? "seat" : "seats"} to fill. ` : ""}
+          Pick candidates in order of preference. You don&apos;t have to rank everyone.
+        </p>
+      </div>
+      <div className="flex justify-center">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full md:w-fit">
+
+          <CandidateNamesCard candidates={election.candidates} items={items} onToggle={onAddCandidateToRankingList} />
+
+          <BallotCard
+            sensors={sensors}
+            handleDragEnd={handleDragEnd}
+            items={items}
+            removeSelecteditem={removeSelecteditem}
+            moveItem={moveItem}
+            status={status}
+            castVote={castVote}
+            user={user}
+            electionId={election.id}
+            isVoting={sendVoteMutation.isPending}
+          />
+        </div>
+
+      </div>
+      {sendVoteMutation.error ? (
+        <p role="alert" className="flex justify-center text-red-700 text-sm">
+          {sendVoteMutation.error instanceof ApiError && sendVoteMutation.error.code
+            ? sendVoteMutation.error.message
+            : "There was a problem submitting your ballot. Try again."}
+        </p>
+      ) : <></>}
+    </div>
+  )
 }
 
-function BallotCard(
+function VoteMessage({ title, detail, electionId }: { title: string, detail: string, electionId: ElectionId }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-4 text-center">
+      <h3 className="text-lg font-bold">{title}</h3>
+      <p className="text-sm max-w-md">{detail}</p>
+      <Link passHref href={`/view-results?electionId=${electionId}`}>
+        <TonalButton>View election results</TonalButton>
+      </Link>
+    </div>
+  )
+}
+
+function BallotCard({
+  sensors,
+  handleDragEnd,
+  items,
+  removeSelecteditem,
+  moveItem,
+  status,
+  castVote,
+  user,
+  electionId,
+  isVoting,
+}: {
   sensors: SensorDescriptor<SensorOptions>[],
   handleDragEnd: (event: DragEndEvent) => void,
   items: ElectionCandidate[],
   removeSelecteditem: (id: string) => void,
+  moveItem: (index: number, offset: number) => void,
   status: string,
   castVote: () => Promise<void>,
   user: User | null,
   electionId: ElectionId,
   isVoting: boolean,
-) {
-  return <div className="flex flex-col items-center w-[256px] h-fit">
+}) {
+  return <div className="flex flex-col items-center w-full md:w-[320px] h-fit">
     <Card className="space-y-2 h-full w-full">
       <h4>Your Ballot</h4>
 
       <div className="p-4 border rounded-lg w-full">
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd} modifiers={[restrictToVerticalAxis]}>
           <SortableContext items={items} strategy={verticalListSortingStrategy}>
-            {(items.length == 0) ? <span className="font-medium text-sm">Select the candidates you wish to rank from the list of Available Candidates.</span> : <></>}
-            <ul className="space-y-2">
-              {items.map(c => (
-                <SortableItem key={c.id} candidate={c} onClick={() => removeSelecteditem(c.id)} />
+            {(items.length == 0) ? <span className="font-medium text-sm">Choose your first choice from Available Candidates, then your second, and so on. Drag or use the arrows to reorder.</span> : <></>}
+            <ol className="space-y-2" aria-label="Your ranking">
+              {items.map((c, index) => (
+                <SortableItem
+                  key={c.id}
+                  candidate={c}
+                  rank={index + 1}
+                  isFirst={index === 0}
+                  isLast={index === items.length - 1}
+                  onRemove={() => removeSelecteditem(c.id)}
+                  onMoveUp={() => moveItem(index, -1)}
+                  onMoveDown={() => moveItem(index, 1)}
+                />
               ))}
-            </ul>
+            </ol>
           </SortableContext>
         </DndContext>
       </div>
@@ -196,25 +275,48 @@ function BallotCard(
   </div>;
 }
 
-function CandidateNamesCard(candidates: ElectionCandidate[], items: ElectionCandidate[], onAddCandidateToRankingList: (item: ElectionCandidate) => void) {
-  return <div className="w-[256px]">
+function CandidateNamesCard({ candidates, items, onToggle }: {
+  candidates: ElectionCandidate[],
+  items: ElectionCandidate[],
+  onToggle: (item: ElectionCandidate) => void,
+}) {
+  return <div className="w-full md:w-[256px]">
     <Card className="flex-col space-y-2 w-full">
       <h4>Available Candidates</h4>
-      <ul className="space-y-2 p-4 border rounded-lg w-full">
-        {candidates.map(item => (
-          <CandidateNameListItem
-            key={item.id}
-            className={`${items.some(c => c.id === item.id) ? "bg-green-300 rounded-md" : ""}`}
-            candidateName={item.name}
-            onClick={() => onAddCandidateToRankingList(item)}
-          />
-        ))}
+      <ul className="space-y-1 p-2 border rounded-lg w-full">
+        {candidates.map(item => {
+          const rank = items.findIndex(c => c.id === item.id) + 1
+          const selected = rank > 0
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onToggle(item)}
+                className={`w-full flex items-center gap-2 text-left px-2 py-2 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected ? "bg-green-300" : "hover:bg-gray-100"}`}
+              >
+                <span className="flex-1 break-words min-w-0">{item.name}</span>
+                {selected ? (
+                  <span className="text-xs font-bold flex items-center gap-1"><Check size={14} aria-hidden="true" />#{rank}</span>
+                ) : <></>}
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </Card>
   </div>;
 }
 
-function SortableItem({ candidate, onClick }: { candidate: ElectionCandidate, onClick: () => void }) {
+function SortableItem({ candidate, rank, isFirst, isLast, onRemove, onMoveUp, onMoveDown }: {
+  candidate: ElectionCandidate,
+  rank: number,
+  isFirst: boolean,
+  isLast: boolean,
+  onRemove: () => void,
+  onMoveUp: () => void,
+  onMoveDown: () => void,
+}) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: candidate.id },);
 
   const style = {
@@ -224,30 +326,40 @@ function SortableItem({ candidate, onClick }: { candidate: ElectionCandidate, on
   };
 
   return (
-    <li>
-      <div
-        ref={setNodeRef}
-        style={{ ...style, display: "flex", touchAction: "none" }}
+    <li ref={setNodeRef} style={style} className="flex items-center gap-1 p-1 bg-gray-200 rounded-lg">
+      <span
         {...attributes}
         {...listeners}
-        className="p-2 bg-gray-200 rounded-lg cursor-grab gap-2"
+        aria-label={`${ordinal(rank)} choice: ${candidate.name}. Press space to drag.`}
+        style={{ touchAction: "none" }}
+        className="flex flex-1 items-center gap-2 p-1 cursor-grab min-w-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <span style={{ flex: 1 }}>
-          {candidate.name}
-        </span>
-
-        <span>
-          <Remove onClick={onClick} />
-        </span>
-      </div>
+        <span className="inline-flex items-center justify-center size-6 shrink-0 rounded-full bg-primary text-white text-xs font-bold" aria-hidden="true">{rank}</span>
+        <span className="flex-1 break-words min-w-0">{candidate.name}</span>
+      </span>
+      <IconButton label={`Move ${candidate.name} up`} onClick={onMoveUp} disabled={isFirst}><ArrowUp size={16} /></IconButton>
+      <IconButton label={`Move ${candidate.name} down`} onClick={onMoveDown} disabled={isLast}><ArrowDown size={16} /></IconButton>
+      <IconButton label={`Remove ${candidate.name}`} onClick={onRemove}><X size={16} /></IconButton>
     </li>
   );
 }
 
-function Remove(props: React.HTMLAttributes<HTMLButtonElement>) {
+function IconButton({ label, onClick, disabled = false, children }: { label: string, onClick: () => void, disabled?: boolean, children: React.ReactNode }) {
   return (
-    <button className="px-1" {...props}>
-      ❌
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="p-2 rounded-full hover:bg-gray-300 disabled:opacity-30 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <span aria-hidden="true">{children}</span>
     </button>
   );
+}
+
+function ordinal(n: number): string {
+  const suffixes: Record<string, string> = { one: "st", two: "nd", few: "rd", other: "th" }
+  return `${n}${suffixes[new Intl.PluralRules("en-US", { type: "ordinal" }).select(n)]}`
 }
