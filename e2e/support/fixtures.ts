@@ -6,6 +6,8 @@ import type { Election, ElectionWinnersResponse } from "../../src/data/model/mod
 export const API = "https://elections.frankegan.com/api/v1/";
 
 export const TEST_USER = { uid: "user-1", email: "voter@example.com", password: "correct-horse" };
+/** The signed-in person's account in the elections API (GET users/authenticated). */
+export const CURRENT_USER = { id: "me", name: "Test Voter" };
 
 function base64url(value: object) {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -147,6 +149,7 @@ export const test = base.extend<Fixtures>({
     await api.install();
     // Signed-in home page lists elections; default to none.
     api.status("GET", "elections", 204);
+    api.json("GET", "users/authenticated", CURRENT_USER);
     await use(api);
   },
   signIn: async ({ page, api }, use) => {
@@ -177,7 +180,7 @@ export const CARMEN = candidate("c", "Carmen");
 export const DMITRI = candidate("d", "Dmitri");
 
 export function makeElection(overrides: Partial<Election> = {}): Election {
-  return { id: "e1", name: "Board election", isOpen: true, candidates: [ALICE, BOB, CARMEN, DMITRI], voters: [], ...overrides };
+  return { id: "e1", name: "Board election", isOpen: true, candidates: [ALICE, BOB, CARMEN, DMITRI], voters: [], administrators: ["someone-else"], numWinners: 1, ...overrides };
 }
 
 type Row = [typeof ALICE, number];
@@ -195,14 +198,15 @@ export const FOUR_ROUNDS = [
   round(4, 34, "FinishCounting", 5, [[ALICE, 40], [BOB, 36]], [[CARMEN, 25]]),
 ];
 
-export function closedResults(): ElectionWinnersResponse {
+/** Closed 2-seat results. */
+export function closedResults(overrides: Partial<Election> = {}): ElectionWinnersResponse {
   return {
-    election: makeElection({ isOpen: false, voters: ["u1", "u2"] }),
+    election: makeElection({ isOpen: false, voters: ["u1", "u2"], numWinners: 2, ...overrides }),
     voters: [{ id: "u1", name: "Pat" }, { id: "u2", name: "" }],
     voteCountingResponse: { winners: [{ candidate: ALICE, votes: 40 }, { candidate: BOB, votes: 36 }], exhausted: 5, rounds: FOUR_ROUNDS },
   };
 }
 
-export function openResults(): ElectionWinnersResponse {
-  return { election: makeElection({ isOpen: true, voters: ["u1"] }), voters: [{ id: "u1", name: "Pat" }], voteCountingResponse: null };
+export function openResults(overrides: Partial<Election> = {}): ElectionWinnersResponse {
+  return { election: makeElection({ isOpen: true, voters: ["u1"], ...overrides }), voters: [{ id: "u1", name: "Pat" }], voteCountingResponse: null };
 }

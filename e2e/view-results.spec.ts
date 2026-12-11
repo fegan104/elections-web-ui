@@ -1,4 +1,4 @@
-import { test, expect, closedResults, openResults, ALICE, BOB } from "./support/fixtures";
+import { test, expect, closedResults, openResults, ALICE, BOB, CURRENT_USER } from "./support/fixtures";
 import type { Locator, Page } from "@playwright/test";
 
 const chart = (page: Page) => page.locator("figure");
@@ -22,14 +22,29 @@ test.describe("Results for a closed election", () => {
     await expect(chart(page)).toBeVisible();
   });
 
-  test("summary lists status, voters (anonymous by id) and winners", async ({ page }) => {
-    await expect(page.getByText("Results for Board election")).toBeVisible();
-    await expect(page.getByText("Status:").locator("..")).toContainText("Closed");
-    await expect(page.getByText("Voters: 2 total vote(s)")).toBeVisible();
-    await expect(page.getByText("Anonymous (u2)")).toBeVisible();
-    await expect(page.getByText("Alice — 40 votes").first()).toBeVisible();
+  test("winners come first, above the chart, with candidates and voters folded away", async ({ page }) => {
+    await expect(page.getByRole("heading", { name: "Board election" })).toBeVisible();
+    await expect(page.getByText("Closed", { exact: true })).toBeVisible();
+    await expect(page.getByText("2 seats · 4 candidates · 2 ballots cast")).toBeVisible();
+    const winners = page.getByRole("list", { name: "Winners" }).locator("li");
+    await expect(winners).toHaveText(["Alice40 votes", "Bob36 votes"]);
     await expect(page.getByText("Exhausted votes: 5").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Close election" })).toBeHidden();
+
+    // Winners sit above the step-by-step chart.
+    const winnersTop = (await page.getByRole("heading", { name: "Winners", exact: true }).boundingBox())!.y;
+    const chartTop = (await chart(page).boundingBox())!.y;
+    expect(winnersTop).toBeLessThan(chartTop);
+
+    await expect(page.getByText("Anonymous (u2)")).toBeHidden();
+    const voters = page.locator("summary", { hasText: "Voters (2)" });
+    const chevron = voters.locator("svg");
+    const closedTransform = await chevron.evaluate((el) => getComputedStyle(el).transform);
+    await voters.click();
+    await expect(page.getByText("Anonymous (u2)")).toBeVisible();
+    // The trailing chevron flips when the section opens.
+    await expect.poll(() => chevron.evaluate((el) => getComputedStyle(el).transform)).not.toBe(closedTransform);
+    await expect(page.getByRole("button", { name: "Close election" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Vote" })).toHaveCount(0);
   });
 
   test("round 1: bars are proportional, ordered by first-round votes, quota marked", async ({ page }) => {
@@ -81,49 +96,66 @@ test.describe("Results for a closed election", () => {
     await row(page, "Alice").focus();
     await expect(page.getByRole("tooltip")).toHaveText("Alice: 40 votes (118% of quota), elected");
   });
-
-  test("re-running with another number of winners updates the URL and refetches", async ({ page, api }) => {
-    const input = page.locator("input[type=number]");
-    await input.fill("");
-    await expect(page.getByRole("button", { name: "Re-run results" })).toBeDisabled();
-    await input.fill("3");
-    await page.getByRole("button", { name: "Re-run results" }).click();
-    await expect(page).toHaveURL(/numWinners=3/);
-    await expect.poll(() => api.calls("GET", "elections/results").some((r) => new URL(r.url()).searchParams.get("numWinners") === "3")).toBe(true);
-  });
 });
 
 test.describe("Results for an open election", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 
+  const adminResults = () => openResults({ administrators: [CURRENT_USER.id], numWinners: 1 });
+
   test.beforeEach(async ({ api }) => {
     api.json("GET", "elections/results", openResults());
   });
 
-  test("shows no chart and offers to share or close", async ({ page }) => {
+  test("a voter sees no chart, a Vote button, and no admin controls", async ({ page }) => {
     await page.goto("/view-results?electionId=e1");
-    await expect(page.getByText("This eleciton is still open for voting.")).toBeVisible();
+    await expect(page.getByText("Results will appear here once the organizer closes the election.")).toBeVisible();
+    await expect(page.getByText("Open", { exact: true })).toBeVisible();
     await expect(chart(page)).toHaveCount(0);
     await expect(page.getByText("Step-by-Step")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Vote" })).toHaveAttribute("href", "/vote?electionId=e1");
+    await expect(page.getByRole("button", { name: "Close election" })).toHaveCount(0);
+    await expect(page.getByLabel("Voting link", { exact: true })).toHaveCount(0);
   });
 
-  test("share dialog copies the voting link", async ({ page }) => {
-    await page.goto("/view-results?electionId=e1");
-    await page.getByRole("button", { name: "Share voting link" }).click();
-    const dialog = page.locator("dialog[open]");
-    await expect(dialog).toContainText("http://localhost:3100/vote?electionId=e1");
-    await dialog.getByRole("button", { name: "Copy" }).click();
-    await expect(dialog.getByRole("button", { name: "Copied!" })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("http://localhost:3100/vote?electionId=e1");
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.locator("dialog[open]")).toHaveCount(0);
-  });
-
-  test("closing the election calls the API with the user's token and shows the results", async ({ page, api, signIn }) => {
+  test("a signed-in voter who isn't an administrator sees no admin controls either", async ({ page, signIn }) => {
     await signIn();
     await page.goto("/view-results?electionId=e1");
-    const close = page.getByRole("button", { name: "Close election" });
-    await expect(close).toBeVisible();
+    await expect(page.getByText("Results will appear here once the organizer closes the election.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close election" })).toHaveCount(0);
+    await expect(page.getByLabel("Voting link", { exact: true })).toHaveCount(0);
+  });
+
+  test("an administrator can copy the voting link and sees its QR code", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/results", adminResults());
+    await signIn();
+    await page.goto("/view-results?electionId=e1");
+    await expect(page.getByRole("heading", { name: "Invite voters" })).toBeVisible();
+    await expect(page.getByLabel("Voting link", { exact: true })).toHaveValue("http://localhost:3100/vote?electionId=e1");
+    await expect(page.getByRole("img", { name: "QR code for the voting link" })).toBeVisible();
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page.getByRole("button", { name: "Copied!" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("http://localhost:3100/vote?electionId=e1");
+  });
+
+  test("a just-created election greets its administrator", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/results", adminResults());
+    await signIn();
+    await page.goto("/view-results?electionId=e1&created=1");
+    await expect(page.getByRole("heading", { name: "Your election is ready" })).toBeVisible();
+  });
+
+  test("closing asks for confirmation, then calls the API with the user's token and shows the results", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/results", adminResults());
+    await signIn();
+    await page.goto("/view-results?electionId=e1");
+    await page.getByRole("button", { name: "Close election" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(api.calls("POST", "elections/close")).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Close election" }).click();
+    const close = page.getByRole("button", { name: "Close and count" });
+    await expect(page.getByText("Close voting now?")).toBeVisible();
     // From here on the server reports the election as closed.
     api.json("POST", "elections/close", closedResults());
     api.json("GET", "elections/results", closedResults());
@@ -132,6 +164,7 @@ test.describe("Results for an open election", () => {
     await expect(chart(page)).toBeVisible();
     const request = api.calls("POST", "elections/close")[0];
     expect(new URL(request.url()).searchParams.get("electionId")).toBe("e1");
+    expect(new URL(request.url()).searchParams.has("numWinners")).toBe(false);
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
   });
 });
@@ -143,11 +176,13 @@ test.describe("Results edge cases", () => {
     await expect(page.getByText("HTTP error! status: 500")).toBeVisible({ timeout: 15_000 });
   });
 
-  test("a missing numWinners falls back to 1", async ({ page, api }) => {
+  test("results are requested by election only; the election decides the seats", async ({ page, api }) => {
     api.json("GET", "elections/results", closedResults());
-    await page.goto("/view-results?electionId=e1");
+    await page.goto("/view-results?electionId=e1&numWinners=5");
     await expect(chart(page)).toBeVisible();
-    expect(new URL(api.calls("GET", "elections/results")[0].url()).searchParams.get("numWinners")).toBe("1");
+    await expect(page.getByText("2 seats · 4 candidates · 2 ballots cast")).toBeVisible();
+    expect(new URL(api.calls("GET", "elections/results")[0].url()).searchParams.has("numWinners")).toBe(false);
+    await expect(page.getByText("Re-run results")).toHaveCount(0);
   });
 
   test("a one-round count disables both step buttons", async ({ page, api }) => {

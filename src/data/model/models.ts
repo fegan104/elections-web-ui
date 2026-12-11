@@ -8,6 +8,11 @@ export interface Election {
   isOpen: boolean;
   candidates: ElectionCandidate[];
   voters: UserId[];
+  administrators?: UserId[];
+  /** Seats to fill, fixed when the election is created. */
+  numWinners: number;
+  /** Milliseconds since the epoch. */
+  createdAt?: number;
 }
 
 export interface ElectionCandidate {

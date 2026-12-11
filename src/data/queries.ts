@@ -1,16 +1,44 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate } from '@/data/model/models';
+import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
 import useFirebaseUser from './useFirebaseUser';
-import { useQueryElectionId, useQueryNumWinners } from './useQueryParams';
+import { useQueryElectionId } from './useQueryParams';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 
 // ============ Types ============
 
-interface CreateElectionRequest {
+export interface CreateElectionRequest {
   name: string;
   candidates: string[];
+  /** Number of seats to fill, fixed once the election is created. */
+  numWinners: number;
+}
+
+/**
+ * A failed API call. `code` is the API's machine-readable error (e.g. `already_voted`) when it sent
+ * one, so screens can react to specific failures.
+ */
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string | null, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** Throws an [ApiError] for a non-2xx response, using the API's `{error, message}` body if there is one. */
+async function throwIfNotOk(response: Response): Promise<void> {
+  if (response.ok) return;
+  let code: string | null = null;
+  let message = `HTTP error! status: ${response.status}`;
+  try {
+    const body = await response.json();
+    if (typeof body?.error === 'string') code = body.error;
+    if (typeof body?.message === 'string' && body.message) message = body.message;
+  } catch {
+    // No JSON body: keep the generic message.
+  }
+  throw new ApiError(response.status, code, message);
 }
 
 interface CreateUserRequest {
@@ -33,9 +61,7 @@ async function postCreateUser(request: CreateUserRequest): Promise<void> {
       },
     });
 
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
-    }
+    await throwIfNotOk(response);
   } catch (error) {
     // The Firebase account exists but the API never registered it. Roll it back so the user is
     // signed out and can retry with the same email, instead of being left half signed up.
@@ -55,9 +81,7 @@ async function fetchCurrentUsersElections(idToken: string | undefined): Promise<
     },
   });
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+  await throwIfNotOk(response);
 
   if (response.status === 204) {
     return [];
@@ -66,27 +90,30 @@ async function fetchCurrentUsersElections(idToken: string | undefined): Promise<
   return response.json();
 }
 
-async function fetchElection(electionId: ElectionId): Promise<Election> {
-  const response = await fetch(`${BASE_URL}elections/${electionId}`);
+async function fetchCurrentUser(idToken: string): Promise<ElectionUser> {
+  const response = await fetch(`${BASE_URL}users/authenticated`, {
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+  await throwIfNotOk(response);
 
   return response.json();
 }
 
-async function fetchElectionResults(
-  electionId: ElectionId,
-  numWinners: number
-): Promise<ElectionWinnersResponse> {
-  const response = await fetch(
-    `${BASE_URL}elections/results?electionId=${electionId}&numWinners=${numWinners}`
-  );
+async function fetchElection(electionId: ElectionId): Promise<Election> {
+  const response = await fetch(`${BASE_URL}elections/${electionId}`);
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
+async function fetchElectionResults(electionId: ElectionId): Promise<ElectionWinnersResponse> {
+  const response = await fetch(`${BASE_URL}elections/results?electionId=${electionId}`);
+
+  await throwIfNotOk(response);
 
   return response.json();
 }
@@ -108,9 +135,7 @@ async function postCreateElection(request: CreateElectionRequest): Promise<Elect
     body: JSON.stringify(request),
   });
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+  await throwIfNotOk(response);
 
   return response.json();
 }
@@ -140,17 +165,12 @@ async function postVote(
     body: JSON.stringify(request),
   });
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+  await throwIfNotOk(response);
 
   return response;
 }
 
-async function closeElection(
-  electionId: ElectionId,
-  numWinners: number
-): Promise<ElectionWinnersResponse> {
+async function closeElection(electionId: ElectionId): Promise<ElectionWinnersResponse> {
   await auth.authStateReady();
   const idToken = await auth.currentUser?.getIdToken();
 
@@ -159,7 +179,7 @@ async function closeElection(
   }
 
   const response = await fetch(
-    `${BASE_URL}elections/close?electionId=${electionId}&numWinners=${numWinners}`,
+    `${BASE_URL}elections/close?electionId=${electionId}`,
     {
       method: 'POST',
       headers: {
@@ -169,9 +189,7 @@ async function closeElection(
     }
   );
 
-  if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
-  }
+  await throwIfNotOk(response);
 
   return response.json();
 }
@@ -188,6 +206,25 @@ export function useCurrentUsersElections() {
       return fetchCurrentUsersElections(idToken);
     },
     enabled: status !== 'loading',
+  });
+}
+
+/**
+ * The signed-in person's account in the elections API (its id is what elections list as voters and
+ * administrators). Null while signed out.
+ */
+export function useCurrentUser() {
+  const { status, user } = useFirebaseUser();
+
+  return useQuery({
+    queryKey: ['current-user', user?.uid],
+    queryFn: async () => {
+      const idToken = await user!.getIdToken();
+      return fetchCurrentUser(idToken);
+    },
+    enabled: status === 'authenticated' && user != null,
+    staleTime: Infinity,
+    retry: 1,
   });
 }
 
@@ -210,25 +247,17 @@ export function useElection() {
 
 export function useElectionResults() {
   const electionIdQueryParam = useQueryElectionId();
-  const numWinnersQueryParam = useQueryNumWinners();
 
   return useQuery({
-    queryKey: [
-      'election-results',
-      electionIdQueryParam.data,
-      numWinnersQueryParam.data,
-    ],
+    queryKey: ['election-results', electionIdQueryParam.data],
     queryFn: () => {
       if (!electionIdQueryParam.data) {
         throw new Error("Hmm we can't find results for that election 🔎");
       }
-      return fetchElectionResults(
-        electionIdQueryParam.data,
-        numWinnersQueryParam.data
-      );
+      return fetchElectionResults(electionIdQueryParam.data);
     },
     // Run even without an id so a bad link surfaces an error instead of loading forever.
-    enabled: !electionIdQueryParam.isLoading && !numWinnersQueryParam.isLoading,
+    enabled: !electionIdQueryParam.isLoading,
     retry: electionIdQueryParam.data != null ? 3 : false,
   });
 }
@@ -272,14 +301,10 @@ export function useCloseElection() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ electionId, numWinners }: { electionId: ElectionId; numWinners: number }) =>
-      closeElection(electionId, numWinners),
+    mutationFn: ({ electionId }: { electionId: ElectionId }) => closeElection(electionId),
     onSuccess: (data, variables) => {
       // Update the cached results with the new data
-      queryClient.setQueryData(
-        ['election-results', variables.electionId, variables.numWinners],
-        data
-      );
+      queryClient.setQueryData(['election-results', variables.electionId], data);
       // Invalidate to ensure freshness
       queryClient.invalidateQueries({
         queryKey: ['election-results', variables.electionId],

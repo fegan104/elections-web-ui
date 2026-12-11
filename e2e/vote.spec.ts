@@ -1,8 +1,10 @@
-import { test, expect, makeElection } from "./support/fixtures";
+import { test, expect, makeElection, CURRENT_USER } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
-const available = (page: Page) => page.locator("h4", { hasText: "Available Candidates" }).locator("..").locator("li");
-const ballot = (page: Page) => page.locator("h4", { hasText: "Your Ballot" }).locator("..").locator("ul li");
+const available = (page: Page) => page.locator("h4", { hasText: "Available Candidates" }).locator("..").locator("li button");
+const ballot = (page: Page) => page.getByRole("list", { name: "Your ranking" }).locator("li");
+/** Candidate names on the ballot, in ranked order. */
+const ballotNames = (page: Page) => ballot(page).locator("span.break-words");
 const castVote = (page: Page) => page.getByRole("button", { name: "Cast Vote" });
 
 test.describe("Voting", () => {
@@ -22,16 +24,16 @@ test.describe("Voting", () => {
   test("an unknown election shows a not-found message", async ({ page, api }) => {
     api.status("GET", "elections/missing", 404);
     await page.goto("/vote?electionId=missing");
-    await expect(page.getByText("Hmmn we can't find that election")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("We can't find that election")).toBeVisible({ timeout: 15_000 });
   });
 
   test("a voting link without an electionId shows the not-found message right away", async ({ page, api }) => {
     await page.goto("/vote");
-    await expect(page.getByText("Hmmn we can't find that election")).toBeVisible();
+    await expect(page.getByText("We can't find that election")).toBeVisible();
     expect(api.calls("GET", "elections/e1")).toHaveLength(0);
   });
 
-  test("clicking candidates builds the ballot in order; clicking again or ❌ removes them", async ({ page, signIn }) => {
+  test("clicking candidates builds a numbered ballot in order; clicking again or Remove takes them off", async ({ page, signIn }) => {
     await signIn();
     await page.goto("/vote?electionId=e1");
     await expect(castVote(page)).toBeDisabled();
@@ -39,18 +41,34 @@ test.describe("Voting", () => {
     await available(page).filter({ hasText: "Carmen" }).click();
     await available(page).filter({ hasText: "Alice" }).click();
     await available(page).filter({ hasText: "Bob" }).click();
-    await expect(ballot(page)).toHaveText(["Carmen❌", "Alice❌", "Bob❌"]);
-    await expect(available(page).filter({ hasText: "Alice" })).toHaveClass(/bg-green-300/);
+    await expect(ballotNames(page)).toHaveText(["Carmen", "Alice", "Bob"]);
+    await expect(ballot(page).locator("[aria-hidden=true].rounded-full")).toHaveText(["1", "2", "3"]);
+    await expect(available(page).filter({ hasText: "Alice" })).toHaveAttribute("aria-pressed", "true");
+    await expect(available(page).filter({ hasText: "Alice" })).toContainText("#2");
     await expect(castVote(page)).toBeEnabled();
 
     // Clicking a selected candidate again removes it.
     await available(page).filter({ hasText: "Alice" }).click();
-    await expect(ballot(page)).toHaveText(["Carmen❌", "Bob❌"]);
-    await expect(available(page).filter({ hasText: "Alice" })).not.toHaveClass(/bg-green-300/);
+    await expect(ballotNames(page)).toHaveText(["Carmen", "Bob"]);
+    await expect(available(page).filter({ hasText: "Alice" })).toHaveAttribute("aria-pressed", "false");
 
-    // The ❌ button removes it too.
-    await ballot(page).filter({ hasText: "Carmen" }).getByRole("button", { name: "❌", exact: true }).click();
-    await expect(ballot(page)).toHaveText(["Bob❌"]);
+    // The Remove button takes it off too.
+    await page.getByRole("button", { name: "Remove Carmen" }).click();
+    await expect(ballotNames(page)).toHaveText(["Bob"]);
+  });
+
+  test("the arrow buttons reorder the ballot and are disabled at the ends", async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/vote?electionId=e1");
+    for (const name of ["Alice", "Bob", "Carmen"]) await available(page).filter({ hasText: name }).click();
+    await expect(page.getByRole("button", { name: "Move Alice up" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Move Carmen down" })).toBeDisabled();
+
+    await page.getByRole("button", { name: "Move Carmen up" }).click();
+    await expect(ballotNames(page)).toHaveText(["Alice", "Carmen", "Bob"]);
+    await page.getByRole("button", { name: "Move Alice down" }).click();
+    await expect(ballotNames(page)).toHaveText(["Carmen", "Alice", "Bob"]);
+    await expect(available(page).filter({ hasText: "Carmen" })).toContainText("#1");
   });
 
   test("ballot order can be changed with the keyboard", async ({ page, signIn }) => {
@@ -64,7 +82,7 @@ test.describe("Voting", () => {
       await page.keyboard.press(key);
       await page.waitForTimeout(150);
     }
-    await expect(ballot(page)).toHaveText(["Bob❌", "Carmen❌", "Alice❌"]);
+    await expect(ballotNames(page)).toHaveText(["Bob", "Carmen", "Alice"]);
   });
 
   test("casting a vote sends ranks 1..n in ballot order and shows a confirmation", async ({ page, api, signIn }) => {
@@ -85,14 +103,56 @@ test.describe("Voting", () => {
     await expect(page).toHaveURL(/\/view-results\?electionId=e1/);
   });
 
-  test("a rejected vote shows an error and keeps the ballot so the voter can retry", async ({ page, api, signIn }) => {
-    api.status("POST", "elections/vote", 409);
+  test("a failed vote shows an error and keeps the ballot so the voter can retry", async ({ page, api, signIn }) => {
+    api.status("POST", "elections/vote", 500);
     await signIn();
     await page.goto("/vote?electionId=e1");
     await available(page).filter({ hasText: "Alice" }).click();
     await castVote(page).click();
-    await expect(page.getByText("There was a problem submitting youre ballot. Try again.")).toBeVisible();
-    await expect(ballot(page)).toHaveText(["Alice❌"]);
+    await expect(page.getByText("There was a problem submitting your ballot. Try again.")).toBeVisible();
+    await expect(ballotNames(page)).toHaveText(["Alice"]);
     await expect(castVote(page)).toBeEnabled();
+  });
+
+  test("an invalid ballot shows the API's reason", async ({ page, api, signIn }) => {
+    api.json("POST", "elections/vote", { error: "invalid_ballot", message: "Each candidate can only be ranked once." }, 400);
+    await signIn();
+    await page.goto("/vote?electionId=e1");
+    await available(page).filter({ hasText: "Alice" }).click();
+    await castVote(page).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Each candidate" })).toHaveText("Each candidate can only be ranked once.");
+  });
+
+  test("a vote the API says is a repeat switches to the already-voted message", async ({ page, api, signIn }) => {
+    api.json("POST", "elections/vote", { error: "already_voted", message: "You've already voted in this election." }, 409);
+    await signIn();
+    await page.goto("/vote?electionId=e1");
+    await available(page).filter({ hasText: "Alice" }).click();
+    await castVote(page).click();
+    await expect(page.getByText("You've already voted in this election")).toBeVisible();
+    await expect(castVote(page)).toHaveCount(0);
+  });
+
+  test("someone who already voted is told so instead of getting a ballot", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/e1", makeElection({ voters: [CURRENT_USER.id] }));
+    await signIn();
+    await page.goto("/vote?electionId=e1");
+    await expect(page.getByText("You've already voted in this election")).toBeVisible();
+    await expect(page.getByRole("button", { name: "View election results" })).toBeVisible();
+    await expect(page.getByText("Available Candidates")).toHaveCount(0);
+  });
+
+  test("a closed election says so instead of showing a ballot", async ({ page, api }) => {
+    api.json("GET", "elections/e1", makeElection({ isOpen: false }));
+    await page.goto("/vote?electionId=e1");
+    await expect(page.getByText("This election is closed")).toBeVisible();
+    await expect(page.getByText("Available Candidates")).toHaveCount(0);
+  });
+
+  test("the ballot shows the election's name and seats", async ({ page, api }) => {
+    api.json("GET", "elections/e1", makeElection({ numWinners: 2 }));
+    await page.goto("/vote?electionId=e1");
+    await expect(page.getByRole("heading", { name: "Board election" })).toBeVisible();
+    await expect(page.getByText("2 seats to fill.")).toBeVisible();
   });
 });

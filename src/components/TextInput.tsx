@@ -1,4 +1,4 @@
-import { KeyboardEvent } from "react";
+import { KeyboardEvent, useId } from "react";
 
 type TextInputProps = {
   label?: string;
@@ -19,14 +19,16 @@ export const TextInput: React.FC<TextInputProps> = ({
   className = "",
   onKeyDown = () => {},
 }) => {
+  const id = useId();
   return (
     <div className="flex flex-col gap-1 flex-1">
       {label && (
-        <label className="text-sm font-medium text-gray-700">
+        <label htmlFor={id} className="text-sm font-medium text-gray-700">
           {label}
         </label>
       )}
       <input
+        id={id}
         type={type}
         value={value}
         onKeyDown={e => onKeyDown(e)}

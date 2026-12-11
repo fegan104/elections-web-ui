@@ -3,26 +3,33 @@ import { TextButton, TonalButton } from "@/components/Buttons"
 import CandidateNameListItem from "@/components/CandidateNameListItem"
 import { Card } from "@/components/Card"
 import { TextInput } from "@/components/TextInput"
+import { ErrorMessage } from "@/components/ErrorMessage"
 import { useCreateElection } from "@/data/queries"
 import { analyticsEvents } from "@/data/firebaseClient"
 import { useRouter } from "next/navigation"
-import { KeyboardEvent, useState } from "react"
+import { KeyboardEvent, useId, useState } from "react"
 
-export default function SignIn() {
+export default function CreateElection() {
   const [getCandidates, setCandidates] = useState<string[]>([])
   const [getElectionName, setElectionName] = useState<string>("")
+  const [rawNumWinners, setRawNumWinners] = useState("1")
   const router = useRouter()
   const createElectionMutation = useCreateElection()
+
+  const numWinners = parseInt(rawNumWinners)
+  const seatsAreValid = !isNaN(numWinners) && numWinners >= 1 && numWinners <= Math.max(getCandidates.length, 1)
 
   const submitForm = async () => {
     const request = {
       name: getElectionName,
       candidates: getCandidates,
+      numWinners,
     }
     createElectionMutation.mutate(request, {
-      onSuccess: () => {
+      onSuccess: (election) => {
         analyticsEvents.trackCreateElection()
-        router.replace("/")
+        // Land on the new election with its voting link ready to share.
+        router.replace(`/view-results?electionId=${election.id}&created=1`)
       }
     })
   }
@@ -42,9 +49,15 @@ export default function SignIn() {
 
           <NameList names={getCandidates} onChanged={setCandidates} />
 
-          <TonalButton type="submit" className="w-full" disabled={(getElectionName == "") || (getCandidates.length < 1)}>
+          <SeatsInput value={rawNumWinners} onChange={setRawNumWinners} max={Math.max(getCandidates.length, 1)} isValid={seatsAreValid} />
+
+          <TonalButton type="submit" className="w-full" disabled={(getElectionName.trim() == "") || (getCandidates.length < 1) || !seatsAreValid || createElectionMutation.isPending}>
             Save
           </TonalButton>
+
+          {createElectionMutation.error ? (
+            <ErrorMessage>{createElectionMutation.error.message}</ErrorMessage>
+          ) : <></>}
         </form>
       </Card>
     </div>
@@ -91,6 +104,37 @@ const NameList: React.FC<{
         />
         <TextButton className="ring-0.5" type="button" onClick={handleAddItem}>Add</TextButton>
       </div>
+    </div>
+  )
+}
+
+
+const SeatsInput: React.FC<{
+  value: string,
+  onChange: (value: string) => void,
+  max: number,
+  isValid: boolean,
+}> = ({ value, onChange, max, isValid }) => {
+  const id = useId()
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium text-gray-700">Seats to fill</label>
+      <input
+        id={id}
+        type="number"
+        min={1}
+        max={max}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-describedby={`${id}-hint`}
+        aria-invalid={!isValid}
+        className="px-4 py-2 rounded border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm w-24"
+      />
+      <p id={`${id}-hint`} className={`text-xs ${isValid ? "text-gray-600" : "text-red-600"}`}>
+        {isValid
+          ? "How many candidates will be elected. This can't be changed once the election is created."
+          : `Choose between 1 and ${max}, the number of candidates.`}
+      </p>
     </div>
   )
 }
