@@ -8,8 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "deploy": "firebase deploy --only hosting",
-    "test:e2e": "npm run build && playwright test",
-    "test:e2e:only": "playwright test",
+    "test:ui": "npm run build && playwright test",
+    "test:ui:only": "playwright test",
     "typecheck:sw": "tsc -p sw/tsconfig.json"
   },
   "dependencies": {
