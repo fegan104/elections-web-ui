@@ -1,6 +1,5 @@
 'use client'
 import { useCurrentUsersElections } from "@/data/queries"
-import CircularProgress from "@/components/CircularProgress";
 import { Election } from "@/data/model/models"
 import FloatingActionButton, { TextButton, TonalButton } from "@/components/Buttons";
 import { ErrorMessage } from "@/components/ErrorMessage";
@@ -11,17 +10,25 @@ import Link from "next/link";
 export default function Home() {
   const { status } = useFirebaseUser()
 
-  if (status == "authenticated") {
-    return <ViewElections />;
-  }
-
+  // While Firebase restores the session, render both and let the sign-in hint pick one with CSS
+  // (see AUTH_HINT_SCRIPT in layout.tsx). That works in the static HTML before React has loaded,
+  // so a returning user never sees the landing page flash. Each keeps its place in the tree, so
+  // nothing remounts once auth resolves.
+  const loading = status == "loading"
   return (
-    <div>
-      <CircularProgress className={`${status != "loading" ? "hidden" : ""}`} />
-      <LandingPage />
-
-      <FloatingCreateElectionButton />
-    </div>
+    <>
+      {status != "unauthenticated" && (
+        <div className={loading ? "signed-in-only" : undefined}>
+          <ViewElections />
+        </div>
+      )}
+      {status != "authenticated" && (
+        <div className={loading ? "signed-out-only" : undefined}>
+          <LandingPage />
+          <FloatingCreateElectionButton />
+        </div>
+      )}
+    </>
   )
 }
 
@@ -108,19 +115,43 @@ const ViewElections = () => {
 }
 
 const ViewElectionsContent = () => {
-  const { data, isLoading, error } = useCurrentUsersElections()
+  const { data, isPending, error } = useCurrentUsersElections()
 
-  if (isLoading) {
-    return <CircularProgress />
+  if (data) {
+    // Possibly last visit's list, refreshing in the background.
+    return <ElectionList elections={data} />
+  } else if (isPending) {
+    return <ElectionListSkeleton />
   } else if (error) {
     return (
       <ErrorMessage>
         {error.message}
       </ErrorMessage>
     )
-  } else if (data) {
-    return <ElectionList elections={data} />
   }
+}
+
+/** Placeholder cards in the shape of the election cards while the list loads. */
+const ElectionListSkeleton = () => {
+  return (
+    <div role="status" aria-label="Loading elections" className="grid lg:grid-cols-3 md:grid-cols-2 sm:grid-cols-1 gap-4 p-4">
+      {[0, 1, 2].map((i) => (
+        <div key={i} data-testid="election-skeleton" className="bg-surface-container-high rounded-lg p-4 space-y-3 motion-safe:animate-pulse">
+          <div className="h-5 w-2/3 rounded bg-surface-container-highest" />
+          <div className="h-4 w-1/3 rounded bg-surface-container-highest" />
+          <div className="space-y-2 pt-1">
+            <div className="h-3 w-1/2 rounded bg-surface-container-highest" />
+            <div className="h-3 w-2/5 rounded bg-surface-container-highest" />
+            <div className="h-3 w-1/2 rounded bg-surface-container-highest" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <div className="h-10 w-16 rounded-full bg-surface-container-highest" />
+            <div className="h-10 w-28 rounded-full bg-surface-container-highest" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 const ElectionList: React.FC<{ elections: Election[] }> = ({ elections }) => {

@@ -8,6 +8,7 @@ import { PlusCircle, UserCircle } from "lucide-react";
 import Link from "next/link";
 import { QueryProvider } from "@/components/QueryProvider";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
+import { AUTH_HINT_SCRIPT } from "@/data/authHint";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -25,8 +26,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full">
+    // The inline script below may add data-auth to <html> before React hydrates.
+    <html lang="en" className="h-full" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: AUTH_HINT_SCRIPT }} />
         <title>cascade-elections</title>
         <link rel="preconnect" href="https://apis.google.com" />
         <link rel="preconnect" href="https://firebase.googleapis.com" />
@@ -85,11 +88,13 @@ function Scaffold({
 }
 
 const TopAppBar = () => {
-  const { user } = useFirebaseUser();
+  const { status, user } = useFirebaseUser();
 
   const handleSignOut = () => {
     signOut(auth)
   }
+
+  const loading = status == "loading"
 
   return (
     <div className="sticky w-full flex flex-row flex-shrink-0 align-middle justify-end px-4 pt-2 mt-2 items-center space-x-2">
@@ -98,27 +103,29 @@ const TopAppBar = () => {
           cascade-elections
         </Link>
       </h4>
-      {user ? (
-        <>
+      {/* While auth restores, the sign-in hint picks which set shows (see Home in page.tsx). */}
+      {status != "unauthenticated" && (
+        <div className={`flex items-center space-x-2 ${loading ? "signed-in-only" : ""}`}>
           <TonalButton onClick={handleSignOut}>
             Sign Out
           </TonalButton>
           <Link href="/profile">
-            {user.photoURL ?
+            {user?.photoURL ?
               (<img src={user.photoURL} alt={user.displayName ?? undefined} className="ring-1 size-10 rounded-full" />) :
-              (<UserCircle aria-label={user.displayName ?? undefined} className="size-10 rounded-full" />)
+              (<UserCircle aria-label={user?.displayName ?? "Profile"} className="size-10 rounded-full" />)
             }
           </Link>
-        </>
-      ) : (
-        <>
+        </div>
+      )}
+      {status != "authenticated" && (
+        <div className={`flex items-center space-x-2 ${loading ? "signed-out-only" : ""}`}>
           <Link href="/sign-in">
             <TextButton>Sign In</TextButton>
           </Link>
           <Link href="/sign-up">
             <TextButton>Sign Up</TextButton>
           </Link>
-        </>
+        </div>
       )}
     </div>
   );

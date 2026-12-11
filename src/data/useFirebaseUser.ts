@@ -1,34 +1,66 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { analyticsEvents, auth } from "./firebaseClient";
 import { User } from "firebase/auth";
+import { AUTH_HINT_KEY, readAuthHint, writeAuthHint } from "./authHint";
 
-type AuthState =
+export type AuthState =
   | { status: 'loading'; user: null }
   | { status: 'unauthenticated'; user: null }
   | { status: 'authenticated'; user: User };
 
+const LOADING: AuthState = { status: 'loading', user: null };
 
-const useFirebaseUser = (): AuthState => {
-  const [authState, setAuthState] = useState<AuthState>({
-    status: 'loading',
-    user: null,
-  });
+/**
+ * One app-wide subscription to Firebase Auth. Components that mount after auth has resolved get the
+ * current state straight away instead of starting in 'loading' again.
+ */
+let current: AuthState = LOADING;
+const listeners = new Set<() => void>();
+let subscribed = false;
 
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (!subscribed) {
+    subscribed = true;
+    auth.onAuthStateChanged((user) => {
       if (user) {
         analyticsEvents.setUserId(user)
-        setAuthState({ status: 'authenticated', user });
+        current = { status: 'authenticated', user };
       } else {
-        setAuthState({ status: 'unauthenticated', user: null });
+        current = { status: 'unauthenticated', user: null };
       }
+      writeAuthHint(user?.uid ?? null);
+      listeners.forEach((l) => l());
     });
+  }
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
-    // Clean up the subscription on unmount
-    return () => unsubscribe();
-  }, []);
-
-  return authState;
-};
+const useFirebaseUser = (): AuthState =>
+  // The static HTML is rendered as 'loading'; React hydrates with that, then switches to the client value.
+  useSyncExternalStore(subscribe, () => current, () => LOADING);
 
 export default useFirebaseUser;
+
+function subscribeToHint(listener: () => void) {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === AUTH_HINT_KEY) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  // Our own writes happen on auth changes, which this also hears.
+  const unsubscribe = subscribe(listener);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    unsubscribe();
+  };
+}
+
+/**
+ * The uid of the user who was signed in last time on this device, or null. Use it only to choose
+ * what to show while auth is 'loading'; it is null during server rendering and hydration.
+ */
+export function useAuthHintUid(): string | null {
+  return useSyncExternalStore(subscribeToHint, readAuthHint, () => null);
+}
