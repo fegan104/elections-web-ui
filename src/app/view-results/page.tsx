@@ -80,7 +80,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
             <h1 className="text-xl font-bold flex-1">{election.name}</h1>
             <StatusBadge isOpen={election.isOpen} />
           </div>
-          <p className="text-sm text-gray-700">
+          <p className="text-sm text-on-surface-variant">
             {plural(seats, "seat", "seats")} · {plural(election.candidates.length, "candidate", "candidates")} · {plural(voters.length, "ballot", "ballots")} cast
           </p>
         </Card>
@@ -108,7 +108,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
                   </li>
                 ))}
               </ol>
-              <p className="text-sm text-gray-700">Exhausted votes: {formatNumber(voteCountingResponse.exhausted)}</p>
+              <p className="text-sm text-on-surface-variant">Exhausted votes: {formatNumber(voteCountingResponse.exhausted)}</p>
             </Card>
 
             {voteCountingResponse.rounds.length > 0 ? (
@@ -122,7 +122,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
           </>
         ) : <></>}
 
-        <Card className="divide-y divide-gray-200 py-1">
+        <Card className="divide-y divide-outline-variant py-1">
           <Collapsible title={`Candidates (${election.candidates.length})`}>
             <ul className="list-disc list-inside">
               {election.candidates.map((candidate) => (
@@ -149,7 +149,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
 };
 
 const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
-  <span className={`text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 ${isOpen ? "bg-green-100 text-green-900" : "bg-gray-200 text-gray-800"}`}>
+  <span className={`text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 ${isOpen ? "bg-success-container text-on-success-container" : "bg-surface-container-high text-on-surface"}`}>
     {isOpen ? "Open" : "Closed"}
   </span>
 )
@@ -206,13 +206,13 @@ const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
   return (
     <div className="flex flex-col sm:flex-row gap-4 items-center">
       <div className="flex-1 w-full space-y-2 min-w-0">
-        <label className="text-sm font-medium text-gray-700" htmlFor="voting-link">Voting link</label>
+        <label className="text-sm font-medium text-on-surface-variant" htmlFor="voting-link">Voting link</label>
         <input
           id="voting-link"
           readOnly
           value={shareableVotingUrl}
           onFocus={(e) => e.target.select()}
-          className="w-full px-3 py-2 rounded border border-gray-300 bg-gray-50 text-sm"
+          className="w-full px-3 py-2 rounded border border-outline bg-surface-container-low text-on-surface text-sm"
         />
         <TonalButton className="w-full" onClick={handleCopy}>
           {copied ? "Copied!" : "Copy link"}
@@ -224,7 +224,8 @@ const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
           size={128}
           role="img"
           aria-label="QR code for the voting link"
-          className="shrink-0"
+          marginSize={2}
+          className="shrink-0 rounded-md"
         />
       ) : <></>}
     </div>
@@ -247,7 +248,7 @@ const CloseElectionControl: React.FC<{ onCloseElection: () => void, isClosing: b
   }
 
   return (
-    <div role="group" aria-label="Confirm closing the election" className="rounded-md border border-gray-300 p-3 space-y-2">
+    <div role="group" aria-label="Confirm closing the election" className="rounded-md border border-outline p-3 space-y-2">
       <p className="text-sm font-medium">Close voting now? No more ballots will be accepted, and this can&apos;t be undone.</p>
       <div className="flex gap-2 justify-end">
         <TextButton className="ring-1" onClick={() => setConfirming(false)}>Cancel</TextButton>
@@ -260,7 +261,7 @@ const CloseElectionControl: React.FC<{ onCloseElection: () => void, isClosing: b
 /** A Material-style expandable section: title on the left, a chevron on the right that flips when open. */
 const Collapsible: React.FC<{ title: string, children: React.ReactNode }> = ({ title, children }) => (
   <details className="group">
-    <summary className="flex items-center justify-between gap-2 cursor-pointer list-none py-3 font-bold rounded-md hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
+    <summary className="flex items-center justify-between gap-2 cursor-pointer list-none py-3 font-bold rounded-md hover:bg-surface-container-low focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-details-marker]:hidden">
       <span>{title}</span>
       <ChevronDown size={20} aria-hidden="true" className="shrink-0 transition-transform duration-200 group-open:rotate-180" />
     </summary>

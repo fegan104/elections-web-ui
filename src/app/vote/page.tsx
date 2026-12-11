@@ -152,7 +152,7 @@ function VoteScreen() {
     <div className="space-y-4">
       <div className="text-center space-y-1">
         <h1 className="text-xl font-bold">{election.name}</h1>
-        <p className="text-sm text-gray-700">
+        <p className="text-sm text-on-surface-variant">
           {`${election.numWinners} ${election.numWinners === 1 ? "seat" : "seats"} to fill. `}
           Pick candidates in order of preference. You don&apos;t have to rank everyone.
         </p>
@@ -178,7 +178,7 @@ function VoteScreen() {
 
       </div>
       {sendVoteMutation.error ? (
-        <p role="alert" className="flex justify-center text-red-700 text-sm">
+        <p role="alert" className="flex justify-center text-error text-sm">
           {sendVoteMutation.error instanceof ApiError && sendVoteMutation.error.code
             ? sendVoteMutation.error.message
             : "There was a problem submitting your ballot. Try again."}
@@ -293,7 +293,7 @@ function CandidateNamesCard({ candidates, items, onToggle }: {
                 type="button"
                 aria-pressed={selected}
                 onClick={() => onToggle(item)}
-                className={`w-full flex items-center gap-2 text-left px-2 py-2 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected ? "bg-green-300" : "hover:bg-gray-100"}`}
+                className={`w-full flex items-center gap-2 text-left px-2 py-2 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected ? "bg-tertiary-container text-on-tertiary-container" : "hover:bg-surface-container"}`}
               >
                 <span className="flex-1 break-words min-w-0">{item.name}</span>
                 {selected ? (
@@ -322,11 +322,10 @@ function SortableItem({ candidate, rank, isFirst, isLast, onRemove, onMoveUp, on
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    color: "black",
   };
 
   return (
-    <li ref={setNodeRef} style={style} className="flex items-center gap-1 p-1 bg-gray-200 rounded-lg">
+    <li ref={setNodeRef} style={style} className="flex items-center gap-1 p-1 bg-surface-container-high text-on-surface rounded-lg">
       <span
         {...attributes}
         {...listeners}
@@ -334,7 +333,7 @@ function SortableItem({ candidate, rank, isFirst, isLast, onRemove, onMoveUp, on
         style={{ touchAction: "none" }}
         className="flex flex-1 items-center gap-2 p-1 cursor-grab min-w-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <span className="inline-flex items-center justify-center size-6 shrink-0 rounded-full bg-primary text-white text-xs font-bold" aria-hidden="true">{rank}</span>
+        <span className="inline-flex items-center justify-center size-6 shrink-0 rounded-full bg-primary text-on-primary text-xs font-bold" aria-hidden="true">{rank}</span>
         <span className="flex-1 break-words min-w-0">{candidate.name}</span>
       </span>
       <IconButton label={`Move ${candidate.name} up`} onClick={onMoveUp} disabled={isFirst}><ArrowUp size={16} /></IconButton>
@@ -352,7 +351,7 @@ function IconButton({ label, onClick, disabled = false, children }: { label: str
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className="p-2 rounded-full hover:bg-gray-300 disabled:opacity-30 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="p-2 rounded-full hover:bg-surface-container-highest disabled:opacity-30 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <span aria-hidden="true">{children}</span>
     </button>

@@ -67,20 +67,20 @@ const EditProfilePage = () => {
 
   if (status == 'unauthenticated') {
     return (
-      <main className="max-w-xl mx-auto px-4 py-12 text-center text-gray-600">
+      <main className="max-w-xl mx-auto px-4 py-12 text-center text-on-surface-variant">
         You must be logged in to edit your profile.
       </main>
     );
   }
 
   return (
-    <main className="max-w-xl mx-auto px-4 py-12 space-y-6 text-gray-800">
+    <main className="max-w-xl mx-auto px-4 py-12 space-y-6 text-on-surface">
       <Card className="space-y-6">
 
         <h1 className="text-2xl font-bold text-center">Edit Profile</h1>
 
         {message && (
-          <div className="bg-blue-100 border border-blue-300 text-blue-800 px-4 py-2 rounded">
+          <div className="bg-primary-container border border-primary/30 text-on-primary-container px-4 py-2 rounded">
             {message}
           </div>
         )}

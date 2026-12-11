@@ -86,7 +86,7 @@ const NameList: React.FC<{
 
   return (
     <div className="flex flex-col w-full">
-      <h6 className="text-sm font-medium text-gray-700">Candidates</h6>
+      <h6 className="text-sm font-medium text-on-surface-variant">Candidates</h6>
       <ul className="list-disc list-inside">
         {names.map((item, index) => (
           <CandidateNameListItem key={index} candidateName={item} onClick={() => { onChanged(names.filter(n => (n != item))) }} />
@@ -118,7 +118,7 @@ const SeatsInput: React.FC<{
   const id = useId()
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-gray-700">Seats to fill</label>
+      <label htmlFor={id} className="text-sm font-medium text-on-surface-variant">Seats to fill</label>
       <input
         id={id}
         type="number"
@@ -128,9 +128,9 @@ const SeatsInput: React.FC<{
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={`${id}-hint`}
         aria-invalid={!isValid}
-        className="px-4 py-2 rounded border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm w-24"
+        className="px-4 py-2 rounded border border-outline bg-surface text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent text-sm w-24"
       />
-      <p id={`${id}-hint`} className={`text-xs ${isValid ? "text-gray-600" : "text-red-600"}`}>
+      <p id={`${id}-hint`} className={`text-xs ${isValid ? "text-on-surface-variant" : "text-error"}`}>
         {isValid
           ? "How many candidates will be elected. This can't be changed once the election is created."
           : `Choose between 1 and ${max}, the number of candidates.`}

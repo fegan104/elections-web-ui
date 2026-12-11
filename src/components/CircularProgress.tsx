@@ -1,6 +1,6 @@
 import React from "react";
 
-const CircularProgress = ({ size = 40, strokeWidth = 4, color = "text-blue-600", className = "" }) => {
+const CircularProgress = ({ size = 40, strokeWidth = 4, color = "text-primary", className = "" }) => {
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
