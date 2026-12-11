@@ -73,3 +73,13 @@
     --color-chart-exhausted: 82 82 91;          /* #52525b */
   }
 }
+
+/*
+ * While Firebase restores the session, pages render both their signed-in and signed-out variants.
+ * The inline script in layout.tsx sets data-auth="signed-in" on <html> when this device was signed
+ * in last time, so the right one shows on the first frame, even before React loads.
+ */
+html:not([data-auth="signed-in"]) .signed-in-only,
+html[data-auth="signed-in"] .signed-out-only {
+  display: none;
+}

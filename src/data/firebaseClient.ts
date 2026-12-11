@@ -1,6 +1,6 @@
 // Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
-import { getAnalytics, logEvent, isSupported, setUserId } from "firebase/analytics";
+import { getAnalytics, logEvent, isSupported, setUserId, Analytics } from "firebase/analytics";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, User, sendPasswordResetEmail } from "firebase/auth";
 
 const firebaseConfig = {
@@ -16,7 +16,11 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const analytics = await isSupported().then(yes => yes ? getAnalytics(app) : null)
+// Analytics loads in the background. Awaiting it at the top level held up every module that imports
+// this file (including auth), so the signed-in state took longer to appear.
+const analytics: Promise<Analytics | null> = typeof window === "undefined"
+  ? Promise.resolve(null)
+  : isSupported().then(yes => yes ? getAnalytics(app) : null).catch(() => null)
 
 type AnalyticsEvents = {
   trackSignIn: () => void;
@@ -28,9 +32,9 @@ type AnalyticsEvents = {
 }
 
 const safeLogEvent = (eventName: string) => {
-  if (analytics != null) {
-      logEvent(analytics, eventName)
-  }
+  void analytics.then((a) => {
+    if (a != null) logEvent(a, eventName)
+  })
 }
 
 const analyticsEvents: AnalyticsEvents = {
@@ -40,7 +44,9 @@ const analyticsEvents: AnalyticsEvents = {
   trackShare: () => safeLogEvent("share"),
   trackCreateElection: () => safeLogEvent("create_election"),
   setUserId: (firebaseUser) => {
-    if (analytics != null) setUserId(analytics, firebaseUser.uid)
+    void analytics.then((a) => {
+      if (a != null) setUserId(a, firebaseUser.uid)
+    })
   }
 }
 

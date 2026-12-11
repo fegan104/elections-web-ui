@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
-import useFirebaseUser from './useFirebaseUser';
+import useFirebaseUser, { useAuthHintUid } from './useFirebaseUser';
 import { useQueryElectionId } from './useQueryParams';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -196,16 +196,33 @@ async function closeElection(electionId: ElectionId): Promise<ElectionWinnersRes
 
 // ============ Query Hooks ============
 
+/** How long a saved elections list is shown on a return visit (while it refreshes) before it is dropped. */
+export const ELECTIONS_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+
+/** Query roots saved to localStorage between visits (see QueryProvider). Keyed by uid. */
+export const PERSISTED_QUERY_ROOTS = ['elections'];
+
+/** Query roots holding the signed-in user's own data, dropped when nobody is signed in. */
+export const SIGNED_IN_QUERY_ROOTS = ['elections', 'current-user'];
+
+/**
+ * The signed-in user's elections. While Firebase is still restoring the session, this reads the
+ * list saved on the last visit (under the uid from the sign-in hint) so it can show at once; it
+ * only fetches once auth has resolved.
+ */
 export function useCurrentUsersElections() {
   const { status, user } = useFirebaseUser();
+  const hintUid = useAuthHintUid();
+  const uid = status === 'loading' ? hintUid : user?.uid;
 
   return useQuery({
-    queryKey: ['elections', user?.uid],
+    queryKey: ['elections', uid ?? undefined],
     queryFn: async () => {
       const idToken = await user?.getIdToken();
       return fetchCurrentUsersElections(idToken);
     },
     enabled: status !== 'loading',
+    gcTime: ELECTIONS_CACHE_MAX_AGE,
   });
 }
 
