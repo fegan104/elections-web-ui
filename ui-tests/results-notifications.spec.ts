@@ -86,7 +86,8 @@ test.describe("Results notifications", () => {
     await page.goto("/vote?electionId=e1");
     await page.locator("h4", { hasText: "Available Candidates" }).locator("..").locator("li button").first().click();
     await page.getByRole("button", { name: "Cast Vote" }).click();
-    await expect(page.getByText("Your ballot was submitted successfully")).toBeVisible();
+    await page.getByRole("dialog", { name: "Review your ballot" }).getByRole("button", { name: "Submit ballot" }).click();
+    await expect(page.getByText("Your ballot was submitted")).toBeVisible();
 
     await expect(notifyButton(page)).toBeVisible();
     expect((await pushState(page)).permissionRequests).toBe(0);
