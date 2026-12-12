@@ -1,6 +1,6 @@
 "use client"
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { ClipboardPaste, Copy, Check, Link2, Mail, Plus, Send, Trash2, X } from "lucide-react";
+import { ClipboardPaste, Copy, Check, Mail, Plus, Send, Trash2, X } from "lucide-react";
 import { Card } from "@/components/Card";
 import { FilledButton, TextButton, TonalButton } from "@/components/Buttons";
 import CircularProgress from "@/components/CircularProgress";
@@ -53,8 +53,8 @@ export function parsePastedGuests(text: string): { guests: PendingGuest[], skipp
 }
 
 /**
- * Lets an election's administrator invite people without an account: a batch of email invites sent
- * together, or (for sharing by hand) a single link to copy. Lists every link with who has voted.
+ * Lets an election's administrator invite people without an account: build a list of guests, then
+ * send it in one go. Lists every link with who has voted.
  */
 export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
   const { data: guests, isPending, error } = useGuestVoters(electionId, true)
@@ -62,7 +62,6 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
   const emailMutation = useSendGuestEmail()
   const [origin, setOrigin] = useState("")
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [sharing, setSharing] = useState(false)
 
   useEffect(() => setOrigin(window.location.origin), [])
 
@@ -87,23 +86,11 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
         </p>
       </header>
 
-      <EmailInvites
+      <InviteGuests
         electionId={electionId}
         existingEmails={(guests ?? []).map(g => g.email).filter((e): e is string => !!e)}
       />
 
-      <div className="flex flex-wrap items-center gap-x-1 text-sm text-on-surface-variant">
-        <span>Sharing a link yourself?</span>
-        <TextButton className="gap-1 -ml-2 sm:ml-0" onClick={() => setSharing(true)}>
-          <Link2 size={18} aria-hidden="true" />Create a link
-        </TextButton>
-      </div>
-      <ShareLinkDialog
-        open={sharing}
-        electionId={electionId}
-        origin={origin}
-        onClose={() => setSharing(false)}
-      />
 
       {isPending ? <CircularProgress size={24} /> : <></>}
       {error ? <p role="alert" className="text-sm text-error">Guest links couldn&apos;t be loaded. {error.message}</p> : <></>}
@@ -165,38 +152,53 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
 
 const fieldClass = "w-full px-3 py-2 rounded border bg-surface text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
 
+/** A guest waiting in the list to send, with a key for React. */
+type BatchedGuest = PendingGuest & { key: number }
+
+let nextBatchKey = 0
+const batched = (guest: PendingGuest): BatchedGuest => ({ ...guest, key: nextBatchKey++ })
+
 /**
- * The main way to invite guests: add people one at a time (or paste a list) to a batch, check it,
- * then send every invite with one button. Nothing is created or emailed until Send.
+ * Add people one at a time (or paste a list), check the list, then send it with one button.
+ * Nothing is created or emailed until Send. Everyone gets a link; those with an email address are
+ * sent theirs, and the rest can be copied from the list of links to share by hand.
  */
-function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, existingEmails: string[] }) {
+function InviteGuests({ electionId, existingEmails }: { electionId: ElectionId, existingEmails: string[] }) {
   const createMutation = useCreateGuestVoters()
-  const [batch, setBatch] = useState<GuestInvitee[]>([])
+  const [batch, setBatch] = useState<BatchedGuest[]>([])
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [emailError, setEmailError] = useState<string | null>(null)
   const [pasting, setPasting] = useState(false)
   /** What happened to the last batch sent. */
-  const [result, setResult] = useState<{ sent: number, unsent: number } | null>(null)
+  const [result, setResult] = useState<{ sent: number, unsent: number, linksOnly: number } | null>(null)
   const nameId = useId()
   const emailId = useId()
   const errorId = useId()
   const nameRef = useRef<HTMLInputElement>(null)
-  const taken = new Set([...existingEmails, ...batch.map(g => g.email)].map(e => e.toLowerCase()))
+  const taken = new Set([...existingEmails, ...batch.flatMap(g => g.email ? [g.email] : [])].map(e => e.toLowerCase()))
+  const withEmail = batch.filter(g => g.email).length
 
   const addToBatch = (e: FormEvent) => {
     e.preventDefault()
     const trimmedName = name.trim()
     const trimmedEmail = email.trim()
-    if (!EMAIL.test(trimmedEmail)) {
-      setEmailError(trimmedEmail ? "Enter an email address like name@example.com" : "Enter an email address")
+    if (!trimmedName && !trimmedEmail) {
+      setEmailError("Enter a name, an email address, or both")
       return
     }
-    if (taken.has(trimmedEmail.toLowerCase())) {
+    if (trimmedEmail && !EMAIL.test(trimmedEmail)) {
+      setEmailError("Enter an email address like name@example.com")
+      return
+    }
+    if (trimmedEmail && taken.has(trimmedEmail.toLowerCase())) {
       setEmailError("This address is already on the list")
       return
     }
-    setBatch([...batch, trimmedName ? { email: trimmedEmail, name: trimmedName } : { email: trimmedEmail }])
+    const guest: PendingGuest = {}
+    if (trimmedName) guest.name = trimmedName
+    if (trimmedEmail) guest.email = trimmedEmail
+    setBatch([...batch, batched(guest)])
     setResult(null)
     setName("")
     setEmail("")
@@ -207,9 +209,12 @@ function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, 
   const send = async () => {
     if (batch.length === 0 || createMutation.isPending) return
     try {
-      const created = await createMutation.mutateAsync({ electionId, labels: [], invitees: batch, count: 0 })
-      const unsent = created.filter(g => g.email && !g.emailed).length
-      setResult({ sent: created.length - unsent, unsent })
+      const invitees: GuestInvitee[] = batch.filter(g => g.email).map(g => g.name ? { email: g.email!, name: g.name } : { email: g.email! })
+      const labels = batch.filter(g => !g.email).map(g => g.name!)
+      const created = await createMutation.mutateAsync({ electionId, labels, invitees, count: 0 })
+      const emailed = created.filter(g => g.email)
+      const unsent = emailed.filter(g => !g.emailed).length
+      setResult({ sent: emailed.length - unsent, unsent, linksOnly: created.length - emailed.length })
       setBatch([])
     } catch {
       // The error is shown below; the batch stays so it can be sent again.
@@ -218,10 +223,10 @@ function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, 
 
   return (
     <section aria-labelledby={`${nameId}-heading`} className="space-y-3 min-w-0">
-      <h3 id={`${nameId}-heading`} className="font-medium">Invite by email</h3>
-      <form onSubmit={addToBatch} noValidate aria-label="Add someone to invite" className="flex flex-col sm:flex-row sm:items-start gap-2">
+      <h3 id={`${nameId}-heading`} className="font-medium">Invite guests</h3>
+      <form onSubmit={addToBatch} noValidate aria-label="Add a guest" className="flex flex-col sm:flex-row sm:items-start gap-2">
         <div className="flex flex-col gap-1 flex-1 min-w-0">
-          <label htmlFor={nameId} className="text-sm font-medium text-on-surface-variant">Name (optional)</label>
+          <label htmlFor={nameId} className="text-sm font-medium text-on-surface-variant">Name</label>
           <input
             id={nameId}
             ref={nameRef}
@@ -234,7 +239,7 @@ function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, 
           />
         </div>
         <div className="flex flex-col gap-1 flex-1 min-w-0">
-          <label htmlFor={emailId} className="text-sm font-medium text-on-surface-variant">Email</label>
+          <label htmlFor={emailId} className="text-sm font-medium text-on-surface-variant">Email (optional)</label>
           <input
             id={emailId}
             type="email"
@@ -260,19 +265,19 @@ function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, 
         open={pasting}
         taken={taken}
         onClose={() => setPasting(false)}
-        onAdd={(added) => { setBatch([...batch, ...added]); setResult(null); setPasting(false) }}
+        onAdd={(added) => { setBatch([...batch, ...added.map(batched)]); setResult(null); setPasting(false) }}
       />
 
       {batch.length > 0 ? (
-        <ul aria-label="Invites to send" className="flex flex-wrap gap-2">
+        <ul aria-label="Guests to invite" className="flex flex-wrap gap-2">
           {batch.map(invitee => (
-            <li key={invitee.email} className="flex items-center gap-1 max-w-full min-w-0 rounded-lg border border-outline-variant pl-3 pr-1 py-0.5 text-sm">
+            <li key={invitee.key} className="flex items-center gap-1 max-w-full min-w-0 rounded-lg border border-outline-variant pl-3 pr-1 py-0.5 text-sm">
               <span className="truncate min-w-0">
-                {invitee.name ? <>{invitee.name} <span className="text-on-surface-variant">{invitee.email}</span></> : invitee.email}
+                {invitee.name ?? invitee.email} <span className="text-on-surface-variant">{invitee.name ? invitee.email ?? "link only" : ""}</span>
               </span>
               <button
                 type="button"
-                aria-label={`Don't invite ${invitee.name ?? invitee.email}`}
+                aria-label={`Take ${invitee.name ?? invitee.email} off the list`}
                 title="Remove"
                 onClick={() => setBatch(batch.filter(g => g !== invitee))}
                 className="p-1 rounded-full text-on-surface-variant hover:bg-surface-container-highest focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -287,10 +292,14 @@ function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, 
       <div className="flex flex-wrap items-center gap-3">
         <FilledButton onClick={send} disabled={batch.length === 0 || createMutation.isPending} className="gap-2">
           {createMutation.isPending ? <CircularProgress size={20} /> : <Send size={18} aria-hidden="true" />}
-          {batch.length === 0 ? "Send invites" : batch.length === 1 ? "Send 1 invite" : `Send ${batch.length} invites`}
+          {sendLabel(batch.length, withEmail)}
         </FilledButton>
         {batch.length === 0 && !result ? (
           <span className="text-xs text-on-surface-variant">Add people above. Nothing is sent until you press Send.</span>
+        ) : withEmail > 0 && withEmail < batch.length ? (
+          <span className="text-xs text-on-surface-variant">
+            {batch.length - withEmail === 1 ? "1 guest has" : `${batch.length - withEmail} guests have`} no email. Copy their link from the list to share it yourself.
+          </span>
         ) : <></>}
       </div>
       {createMutation.error ? <p role="alert" className="text-sm text-error">{createMutation.error.message}</p> : <></>}
@@ -300,11 +309,21 @@ function EmailInvites({ electionId, existingEmails }: { electionId: ElectionId, 
         </p>
       ) : result ? (
         <p role="status" className="text-sm text-on-surface-variant">
-          {result.sent === 1 ? "1 invite sent." : `${result.sent} invites sent.`}
+          {[
+            result.sent > 0 ? (result.sent === 1 ? "1 invite sent." : `${result.sent} invites sent.`) : "",
+            result.linksOnly > 0 ? (result.linksOnly === 1 ? "1 link is ready to copy below." : `${result.linksOnly} links are ready to copy below.`) : "",
+          ].filter(Boolean).join(" ")}
         </p>
       ) : <></>}
     </section>
   )
+}
+
+/** "Send 3 invites" when anyone has an email address, "Create 3 links" when nobody does. */
+function sendLabel(total: number, withEmail: number) {
+  if (total === 0) return "Send invites"
+  if (withEmail === 0) return total === 1 ? "Create 1 link" : `Create ${total} links`
+  return total === 1 ? "Send 1 invite" : `Send ${total} invites`
 }
 
 /** A Material 3 dialog for adding many addresses to the batch at once. */
@@ -369,112 +388,6 @@ function PasteEmailsDialog({ open, taken, onClose, onAdd }: {
           </TonalButton>
         </div>
       </div>
-    </dialog>
-  )
-}
-
-/**
- * The secondary, manual option: make one link (optionally named) and copy it to share however you
- * like. The link is created when you press Create and shown ready to copy.
- */
-function ShareLinkDialog({ open, electionId, origin, onClose }: {
-  open: boolean,
-  electionId: ElectionId,
-  origin: string,
-  onClose: () => void,
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const createMutation = useCreateGuestVoters()
-  const [name, setName] = useState("")
-  const [created, setCreated] = useState<GuestVoter | null>(null)
-  const [copied, setCopied] = useState(false)
-  const nameId = useId()
-  const linkId = useId()
-
-  useDialog(ref, open)
-  useEffect(() => {
-    if (!open) {
-      setName("")
-      setCreated(null)
-      setCopied(false)
-      createMutation.reset()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
-
-  const create = async (e: FormEvent) => {
-    e.preventDefault()
-    if (createMutation.isPending) return
-    const trimmed = name.trim()
-    try {
-      const [guest] = await createMutation.mutateAsync({
-        electionId, labels: trimmed ? [trimmed] : [], invitees: [], count: trimmed ? 0 : 1,
-      })
-      setCreated(guest ?? null)
-    } catch {
-      // Shown below.
-    }
-  }
-
-  const copy = async () => {
-    if (!created) return
-    try {
-      await navigator.clipboard.writeText(guestVotingUrl(origin, created))
-      setCopied(true)
-    } catch (err) {
-      console.error("Copy failed", err)
-    }
-  }
-
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby="share-link-title"
-      onCancel={(e) => { e.preventDefault(); onClose() }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
-      className={dialogClass}
-    >
-      {created ? (
-        <div className="p-6 space-y-4">
-          <h2 id="share-link-title" className="text-2xl">Link for {created.label}</h2>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={linkId} className="text-sm font-medium text-on-surface-variant">Voting link</label>
-            <input id={linkId} readOnly value={guestVotingUrl(origin, created)} onFocus={(e) => e.target.select()} className={`${fieldClass} border-outline`} />
-            <p className="text-xs text-on-surface-variant">Send it to one person. It works once. You can copy it again from the list.</p>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <TextButton onClick={onClose}>Done</TextButton>
-            <TonalButton onClick={copy} className="gap-1">
-              {copied ? <><Check size={18} aria-hidden="true" />Copied</> : <><Copy size={18} aria-hidden="true" />Copy link</>}
-            </TonalButton>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={create} noValidate className="p-6 space-y-4">
-          <h2 id="share-link-title" className="text-2xl">Create a link</h2>
-          <p className="text-sm text-on-surface-variant">For sharing yourself, by text message or chat. Nothing is emailed.</p>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={nameId} className="text-sm font-medium text-on-surface-variant">Name (optional)</label>
-            <input
-              id={nameId}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ada Lovelace"
-              autoComplete="off"
-              maxLength={60}
-              className={`${fieldClass} border-outline`}
-            />
-            <p className="text-xs text-on-surface-variant">Shown in the list of voters. Leave blank for &ldquo;Guest&nbsp;N&rdquo;.</p>
-          </div>
-          {createMutation.error ? <p role="alert" className="text-sm text-error">{createMutation.error.message}</p> : <></>}
-          <div className="flex justify-end gap-2 pt-2">
-            <TextButton onClick={onClose}>Cancel</TextButton>
-            <TonalButton type="submit" disabled={createMutation.isPending}>
-              {createMutation.isPending ? <CircularProgress size={20} /> : "Create link"}
-            </TonalButton>
-          </div>
-        </form>
-      )}
     </dialog>
   )
 }
