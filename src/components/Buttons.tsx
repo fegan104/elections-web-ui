@@ -62,6 +62,34 @@ export const TonalButton: React.FC<ButtonProps> = ({
   );
 };
 
+/** Material 3 filled button, for the one main action in a section. */
+export const FilledButton: React.FC<ButtonProps> = ({
+  children,
+  onClick,
+  disabled = false,
+  className = "",
+  type = "button",
+}) => {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      className={`
+        relative inline-flex items-center justify-center
+        text-on-primary font-medium text-sm px-6 py-2
+        bg-primary rounded-full transition-shadow duration-200
+        hover:shadow-md focus:outline-none
+        focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2
+        whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none
+        ${className}
+      `}
+    >
+      {children}
+    </button>
+  );
+};
+
 interface FloatingActionButtonProps {
   onClick?: () => void;
   icon?: React.ReactNode;

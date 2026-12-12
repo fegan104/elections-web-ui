@@ -15,6 +15,7 @@ import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
 import { ChevronDown, Clock, Copy, Pencil } from "lucide-react";
+import { GuestLinksCard } from "@/components/GuestLinksCard";
 
 export default function ViewResults() {
 
@@ -173,6 +174,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
               {voters.map((voter) => (
                 <li key={voter.id} className="text-sm">
                   {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
+                  {voter.isGuest ? <span className="text-on-surface-variant"> (guest)</span> : <></>}
                 </li>
               ))}
             </ul>
@@ -210,6 +212,8 @@ const OpenElection: React.FC<{
       ) : <></>}
 
       {isAdmin ? <TurnoutCard count={voterCount} /> : <></>}
+
+      {isAdmin ? <GuestLinksCard electionId={election.id} /> : <></>}
 
       <Card className="space-y-3">
         <p className="text-sm">
