@@ -1,6 +1,6 @@
 "use client"
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import { ClipboardPaste, Copy, Check, Mail, Plus, Send, Trash2, X } from "lucide-react";
+import { ClipboardPaste, Check, Link2, Mail, Plus, Send, Trash2, X } from "lucide-react";
 import { Card } from "@/components/Card";
 import { FilledButton, TextButton, TonalButton } from "@/components/Buttons";
 import CircularProgress from "@/components/CircularProgress";
@@ -119,7 +119,7 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
                   label={copiedId === guest.id ? `Copied link for ${guest.label}` : `Copy link for ${guest.label}`}
                   onClick={() => copy(guest.id, guestVotingUrl(origin, guest))}
                 >
-                  {copiedId === guest.id ? <Check size={18} /> : <Copy size={18} />}
+                  {copiedId === guest.id ? <Check size={18} /> : <Link2 size={18} />}
                 </IconButton>
                 <IconButton
                   label={`Remove link for ${guest.label}`}
