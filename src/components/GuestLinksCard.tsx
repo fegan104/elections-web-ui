@@ -1,15 +1,39 @@
 "use client"
 import { useEffect, useId, useState } from "react";
-import { Copy, Check, Trash2 } from "lucide-react";
+import { Copy, Check, Mail, Trash2 } from "lucide-react";
 import { Card } from "@/components/Card";
 import { TextButton, TonalButton } from "@/components/Buttons";
 import CircularProgress from "@/components/CircularProgress";
-import { ElectionId, GuestVoter } from "@/data/model/models";
-import { useCreateGuestVoters, useDeleteGuestVoter, useGuestVoters } from "@/data/queries";
+import { ElectionId, GuestInvitee, GuestVoter } from "@/data/model/models";
+import { useCreateGuestVoters, useDeleteGuestVoter, useGuestVoters, useSendGuestEmail } from "@/data/queries";
 
 /** The voting link for one guest. */
 export function guestVotingUrl(origin: string, guest: GuestVoter) {
   return `${origin}/vote?electionId=${guest.electionId}&code=${guest.code}`
+}
+
+const EMAIL = /[^\s<>(),;"]+@[^\s<>(),;"]+\.[^\s<>(),;"]+/
+
+/**
+ * Splits what the organizer typed into names and people to email. Each line is a name, an email
+ * address, or both in any common form: `Ada Lovelace <ada@example.com>`, `Ada Lovelace, ada@example.com`
+ * or a row pasted from a spreadsheet.
+ */
+export function parseGuestLines(text: string): { labels: string[], invitees: GuestInvitee[] } {
+  const labels: string[] = []
+  const invitees: GuestInvitee[] = []
+  for (const raw of text.split("\n")) {
+    const line = raw.trim()
+    if (!line) continue
+    const match = line.match(EMAIL)
+    if (!match) {
+      labels.push(line)
+      continue
+    }
+    const name = line.replace(match[0], " ").replace(/[<>(),;"\t]/g, " ").replace(/\s+/g, " ").trim()
+    invitees.push(name ? { email: match[0], name } : { email: match[0] })
+  }
+  return { labels, invitees }
 }
 
 /**
@@ -20,6 +44,9 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
   const { data: guests, isPending, error } = useGuestVoters(electionId, true)
   const createMutation = useCreateGuestVoters()
   const deleteMutation = useDeleteGuestVoter()
+  const emailMutation = useSendGuestEmail()
+  /** How many emails from the last batch couldn't be sent. */
+  const [unsent, setUnsent] = useState(0)
   const [names, setNames] = useState("")
   const [count, setCount] = useState("")
   const [origin, setOrigin] = useState("")
@@ -29,14 +56,20 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
 
   useEffect(() => setOrigin(window.location.origin), [])
 
-  const labels = names.split("\n").map(n => n.trim()).filter(n => n.length > 0)
+  const { labels, invitees } = parseGuestLines(names)
   const extra = Math.max(0, Math.floor(Number(count) || 0))
-  const canCreate = (labels.length > 0 || extra > 0) && !createMutation.isPending
+  const canCreate = (labels.length > 0 || invitees.length > 0 || extra > 0) && !createMutation.isPending
 
   const create = () => {
     createMutation.mutate(
-      { electionId, labels, count: extra },
-      { onSuccess: () => { setNames(""); setCount("") } },
+      { electionId, labels, invitees, count: extra },
+      {
+        onSuccess: (created) => {
+          setNames("")
+          setCount("")
+          setUnsent(created.filter(g => g.email && !g.emailed).length)
+        },
+      },
     )
   }
 
@@ -57,16 +90,17 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
       <h2 className="text-lg font-bold">Guest links</h2>
       <p className="text-sm">
         Let people vote without an account. Each link is for one person and works once. Their name appears in the list of voters.
+        Add an email address to send someone their link. Only you can see the addresses.
       </p>
 
       <div className="space-y-2">
-        <label htmlFor={namesId} className="text-sm font-medium text-on-surface-variant">Guest names, one per line</label>
+        <label htmlFor={namesId} className="text-sm font-medium text-on-surface-variant">Names or email addresses, one per line</label>
         <textarea
           id={namesId}
           value={names}
           onChange={(e) => setNames(e.target.value)}
-          rows={3}
-          placeholder={"Ada Lovelace\nGrace Hopper"}
+          rows={4}
+          placeholder={"Ada Lovelace <ada@example.com>\ngrace@example.com\nAlan Turing"}
           className="w-full px-3 py-2 rounded border border-outline bg-surface text-on-surface text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
         />
         <div className="flex flex-wrap items-end gap-2">
@@ -84,10 +118,15 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
             />
           </div>
           <TonalButton className="flex-1" onClick={create} disabled={!canCreate}>
-            {createMutation.isPending ? <CircularProgress size={20} /> : "Make links"}
+            {createMutation.isPending ? <CircularProgress size={20} /> : invitees.length > 0 ? `Make links and email ${invitees.length}` : "Make links"}
           </TonalButton>
         </div>
         {createMutation.error ? <p role="alert" className="text-sm text-error">{createMutation.error.message}</p> : <></>}
+        {unsent > 0 ? (
+          <p role="alert" className="text-sm text-error">
+            {unsent === 1 ? "1 email couldn't be sent." : `${unsent} emails couldn't be sent.`} Check the address, then use Send email to try again.
+          </p>
+        ) : <></>}
       </div>
 
       {isPending ? <CircularProgress size={24} /> : <></>}
@@ -106,10 +145,20 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
           <ul aria-label="Guest links" className="divide-y divide-outline-variant rounded-lg border border-outline-variant">
             {guests.map(guest => (
               <li key={guest.id} className="flex items-center gap-2 px-3 py-1">
-                <span className="flex-1 min-w-0 break-words text-sm">{guest.label}</span>
-                <span className={`text-xs font-medium rounded-full px-2 py-0.5 whitespace-nowrap ${guest.hasVoted ? "bg-success-container text-on-success-container" : "bg-surface-container-high text-on-surface-variant"}`}>
-                  {guest.hasVoted ? "Voted" : "Not voted"}
+                <span className="flex-1 min-w-0 break-words text-sm">
+                  {guest.label}
+                  {guest.email ? <span className="block text-xs text-on-surface-variant break-all">{guest.email}</span> : <></>}
                 </span>
+                <GuestStatus guest={guest} />
+                {guest.email && !guest.hasVoted ? (
+                  <IconButton
+                    label={`${guest.emailed ? "Email again" : "Send email"} to ${guest.label}`}
+                    onClick={() => emailMutation.mutate({ electionId, guestVoterId: guest.id })}
+                    disabled={emailMutation.isPending}
+                  >
+                    <Mail size={18} />
+                  </IconButton>
+                ) : <></>}
                 <IconButton
                   label={copiedId === guest.id ? `Copied link for ${guest.label}` : `Copy link for ${guest.label}`}
                   onClick={() => copy(guest.id, guestVotingUrl(origin, guest))}
@@ -128,10 +177,26 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
             ))}
           </ul>
           {deleteMutation.error ? <p role="alert" className="text-sm text-error">{deleteMutation.error.message}</p> : <></>}
+          {emailMutation.error ? <p role="alert" className="text-sm text-error">{emailMutation.error.message}</p> : <></>}
+          {emailMutation.data && !emailMutation.data.emailed ? (
+            <p role="alert" className="text-sm text-error">The email to {emailMutation.data.email} couldn&apos;t be sent. Try again later.</p>
+          ) : <></>}
         </div>
       ) : <></>}
     </Card>
   )
+}
+
+/** Voted, or for a guest who hasn't: whether their email went out. */
+function GuestStatus({ guest }: { guest: GuestVoter }) {
+  const [text, style] = guest.hasVoted
+    ? ["Voted", "bg-success-container text-on-success-container"]
+    : guest.email && !guest.emailed
+      ? ["Not sent", "bg-error-container text-on-error-container"]
+      : guest.email
+        ? ["Emailed", "bg-surface-container-high text-on-surface-variant"]
+        : ["Not voted", "bg-surface-container-high text-on-surface-variant"]
+  return <span className={`text-xs font-medium rounded-full px-2 py-0.5 whitespace-nowrap ${style}`}>{text}</span>
 }
 
 function IconButton({ label, onClick, disabled = false, title, children }: {

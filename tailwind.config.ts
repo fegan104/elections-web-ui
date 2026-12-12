@@ -27,6 +27,8 @@ export default {
         "success-container": role("success-container"),
         "on-success-container": role("on-success-container"),
         error: role("error"),
+        "error-container": role("error-container"),
+        "on-error-container": role("on-error-container"),
         surface: role("surface"),
         "on-surface": role("on-surface"),
         "on-surface-variant": role("on-surface-variant"),

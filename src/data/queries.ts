@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, GuestVoter, GuestVoterStatus } from '@/data/model/models';
+import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, GuestVoter, GuestVoterStatus, GuestInvitee } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
 import useFirebaseUser, { useAuthHintUid } from './useFirebaseUser';
 import { useQueryElectionId } from './useQueryParams';
@@ -199,14 +199,25 @@ async function fetchGuestVoters(electionId: ElectionId): Promise<GuestVoter[]> {
   return response.json();
 }
 
-async function postGuestVoters(electionId: ElectionId, labels: string[], count: number): Promise<GuestVoter[]> {
+async function postGuestVoters(electionId: ElectionId, labels: string[], invitees: GuestInvitee[], count: number): Promise<GuestVoter[]> {
   const response = await fetch(`${BASE_URL}elections/guest-voters?electionId=${electionId}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${await requireIdToken()}`,
     },
-    body: JSON.stringify({ labels, count }),
+    body: JSON.stringify({ labels, invitees, count }),
+  });
+
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
+async function postGuestEmail(electionId: ElectionId, guestVoterId: string): Promise<GuestVoter> {
+  const response = await fetch(`${BASE_URL}elections/guest-voters/${guestVoterId}/email?electionId=${electionId}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${await requireIdToken()}` },
   });
 
   await throwIfNotOk(response);
@@ -348,8 +359,21 @@ export function useCreateGuestVoters() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ electionId, labels, count }: { electionId: ElectionId; labels: string[]; count: number }) =>
-      postGuestVoters(electionId, labels, count),
+    mutationFn: ({ electionId, labels, invitees = [], count }: { electionId: ElectionId; labels: string[]; invitees?: GuestInvitee[]; count: number }) =>
+      postGuestVoters(electionId, labels, invitees, count),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['guest-voters', variables.electionId] });
+    },
+  });
+}
+
+/** Emails a guest their link again. */
+export function useSendGuestEmail() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ electionId, guestVoterId }: { electionId: ElectionId; guestVoterId: string }) =>
+      postGuestEmail(electionId, guestVoterId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['guest-voters', variables.electionId] });
     },
