@@ -3,10 +3,11 @@ import type { Page } from "@playwright/test";
 
 const nameInput = (page: Page) => page.getByPlaceholder("Election Name");
 const candidateInput = (page: Page) => page.getByPlaceholder("Candidate name");
-const candidates = (page: Page) => page.locator("form ul li");
+const candidateNameInputs = (page: Page) => page.getByRole("list", { name: "Candidates" }).getByLabel(/^Candidate \d+ name$/);
+const candidateNames = (page: Page) => candidateNameInputs(page).evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
 const save = (page: Page) => page.getByRole("button", { name: "Save" });
 const seatsInput = (page: Page) => page.getByLabel("Seats to fill");
-const seatsHint = "How many candidates will be elected. This can't be changed once the election is created.";
+const seatsHint = "How many candidates will be elected. This can't be changed once someone has voted.";
 const addCandidates = async (page: Page, names: string[]) => {
   for (const name of names) {
     await candidateInput(page).fill(name);
@@ -28,7 +29,7 @@ test.describe("Create election", () => {
     await expect(save(page)).toBeDisabled();
   });
 
-  test("adds candidates with Enter or Add, ignores blanks and duplicates, and removes on click", async ({ page, api }) => {
+  test("adds candidates with Enter or Add, ignores blanks and duplicates, and removes with the remove button", async ({ page, api }) => {
     void api;
     await page.goto("/create-election");
     await candidateInput(page).fill("Alice");
@@ -40,13 +41,13 @@ test.describe("Create election", () => {
     await page.getByRole("button", { name: "Add" }).click();
     await candidateInput(page).fill("Alice");
     await candidateInput(page).press("Enter");
-    await expect(candidates(page)).toHaveText(["Alice", "Bob"]);
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob"]);
 
     // Enter in the candidate box must not submit the form.
     await expect(page).toHaveURL(/\/create-election/);
 
-    await candidates(page).filter({ hasText: "Alice" }).click();
-    await expect(candidates(page)).toHaveText(["Bob"]);
+    await page.getByRole("button", { name: "Remove Alice" }).click();
+    await expect.poll(() => candidateNames(page)).toEqual(["Bob"]);
   });
 
   test("seats default to 1 and must not exceed the number of candidates", async ({ page, api }) => {
@@ -158,7 +159,12 @@ test.describe("Create election", () => {
 
     await expect.poll(() => api.calls("POST", "elections/create").length).toBe(1);
     const request = api.calls("POST", "elections/create")[0];
-    expect(request.postDataJSON()).toEqual({ name: "Board election", candidates: ["Alice", "Bob", "Carmen"], numWinners: 2 });
+    expect(request.postDataJSON()).toEqual({
+      name: "Board election",
+      candidates: [{ name: "Alice", description: null }, { name: "Bob", description: null }, { name: "Carmen", description: null }],
+      numWinners: 2,
+      closesAt: null,
+    });
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
     await expect(page).toHaveURL(/\/view-results\?electionId=new-1&created=1$/);
     await expect(page.getByRole("heading", { name: "Your election is ready" })).toBeVisible();

@@ -13,12 +13,16 @@ export interface Election {
   numWinners: number;
   /** Milliseconds since the epoch. */
   createdAt?: number;
+  /** When the election closes itself, in milliseconds since the epoch. Null if it's closed by hand. */
+  closesAt?: number | null;
 }
 
 export interface ElectionCandidate {
   id: CandidateId;
   electionId: ElectionId;
   name: string;
+  /** A short blurb or link shown to voters. */
+  description?: string | null;
 }
 
 export interface ElectionUser {

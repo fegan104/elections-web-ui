@@ -8,12 +8,25 @@ const BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 
 // ============ Types ============
 
+/** A candidate as sent when creating or editing an election. */
+export interface CandidateInput {
+  /** Set for a candidate that already exists (when editing). */
+  id?: string;
+  name: string;
+  description?: string | null;
+}
+
 export interface CreateElectionRequest {
   name: string;
-  candidates: string[];
-  /** Number of seats to fill, fixed once the election is created. */
+  candidates: CandidateInput[];
+  /** Number of seats to fill. */
   numWinners: number;
+  /** When the election closes itself (ms since the epoch), or null to close it by hand. */
+  closesAt: number | null;
 }
+
+/** An open election's full new state. Only `closesAt` can change once someone has voted. */
+export type EditElectionRequest = CreateElectionRequest;
 
 /**
  * A failed API call. `code` is the API's machine-readable error (e.g. `already_voted`) when it sent
@@ -127,6 +140,28 @@ async function postCreateElection(request: CreateElectionRequest): Promise<Elect
   }
 
   const response = await fetch(`${BASE_URL}elections/create`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(request),
+  });
+
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
+async function postEditElection(electionId: ElectionId, request: EditElectionRequest): Promise<Election> {
+  await auth.authStateReady();
+  const idToken = await auth.currentUser?.getIdToken();
+
+  if (!idToken) {
+    throw new Error('You must be signed in to complete that action.');
+  }
+
+  const response = await fetch(`${BASE_URL}elections/edit?electionId=${electionId}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -262,10 +297,27 @@ export function useElection() {
   });
 }
 
-export function useElectionResults() {
+/** Any election by id, e.g. the one being duplicated. Idle while `electionId` is null. */
+export function useElectionById(electionId: ElectionId | null) {
+  return useQuery({
+    queryKey: ['election', electionId],
+    queryFn: () => fetchElection(electionId!),
+    enabled: electionId != null,
+  });
+}
+
+/**
+ * The election's results. Refetched every `pollMs` while `shouldPoll` says so (an administrator
+ * watching turnout on an open election).
+ */
+export function useElectionResults({ pollMs, shouldPoll }: {
+  pollMs?: number;
+  shouldPoll?: (data: ElectionWinnersResponse | undefined) => boolean;
+} = {}) {
   const electionIdQueryParam = useQueryElectionId();
 
   return useQuery({
+    refetchInterval: (query) => (pollMs && shouldPoll?.(query.state.data) ? pollMs : false),
     queryKey: ['election-results', electionIdQueryParam.data],
     queryFn: () => {
       if (!electionIdQueryParam.data) {
@@ -294,6 +346,21 @@ export function useCreateElection() {
     mutationFn: (request: CreateElectionRequest) => postCreateElection(request),
     onSuccess: () => {
       // Invalidate the elections list so it refetches
+      queryClient.invalidateQueries({ queryKey: ['elections'] });
+    },
+  });
+}
+
+export function useEditElection() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ electionId, request }: { electionId: ElectionId; request: EditElectionRequest }) =>
+      postEditElection(electionId, request),
+    onSuccess: (election) => {
+      queryClient.setQueryData(['election', election.id], election);
+      queryClient.invalidateQueries({ queryKey: ['election', election.id] });
+      queryClient.invalidateQueries({ queryKey: ['election-results', election.id] });
       queryClient.invalidateQueries({ queryKey: ['elections'] });
     },
   });

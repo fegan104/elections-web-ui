@@ -22,6 +22,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import CircularProgress from "@/components/CircularProgress";
 import { ElectionCandidate, ElectionId } from "@/data/model/models";
+import { CandidateDescription } from "@/components/CandidateDescription";
 import { ApiError, useCurrentUser, useElection, useSendVote } from "@/data/queries";
 import { TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
@@ -300,6 +301,8 @@ function CandidateNamesCard({ candidates, items, onToggle }: {
                   <span className="text-xs font-bold flex items-center gap-1"><Check size={14} aria-hidden="true" />#{rank}</span>
                 ) : <></>}
               </button>
+              {/* Outside the button: a description can hold a link, and links can't go inside buttons. */}
+              <CandidateDescription text={item.description} className="px-2 pb-1 text-xs" />
             </li>
           )
         })}
