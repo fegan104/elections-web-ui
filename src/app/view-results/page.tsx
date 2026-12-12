@@ -6,13 +6,15 @@ import { useElectionResults, useCloseElection, useCurrentUser } from "@/data/que
 import { analyticsEvents } from "@/data/firebaseClient";
 import { Election, ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
 import CircularProgress from "@/components/CircularProgress";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { CandidateDescription } from "@/components/CandidateDescription";
+import { formatClosingTime } from "@/data/closingTime";
 import { useSearchParams } from "next/navigation";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Clock, Copy, Pencil } from "lucide-react";
 
 export default function ViewResults() {
 
@@ -26,8 +28,15 @@ export default function ViewResults() {
 function ViewResultsScreen() {
   const searchParams = useSearchParams();
   const justCreated = searchParams.get("created") === "1";
-  const { data: response, isPending, error } = useElectionResults()
   const { data: currentUser } = useCurrentUser()
+  const isAdminOf = (data: ElectionWinnersResponse | undefined) => data != null && currentUser != null &&
+    (data.election.administrators ?? []).includes(currentUser.id)
+  // Administrators watch turnout climb while the election is open.
+  const { data: response, isPending, error, refetch } = useElectionResults({
+    pollMs: TURNOUT_POLL_MS,
+    shouldPoll: (data) => isAdminOf(data) && data!.election.isOpen,
+  })
+  useRefetchAtClosingTime(response?.election, refetch)
   const closeElectionMutation = useCloseElection()
 
   const handleCloseElection = async () => {
@@ -35,8 +44,7 @@ function ViewResultsScreen() {
     closeElectionMutation.mutate({ electionId: response.election.id })
   }
 
-  const isAdmin = response != null && currentUser != null &&
-    (response.election.administrators ?? []).includes(currentUser.id)
+  const isAdmin = isAdminOf(response)
 
   return (
     <div>
@@ -65,6 +73,25 @@ interface ElectionResultsProps {
   closeError: string | null;
 }
 
+/** How often an administrator's open election page checks for new ballots. */
+const TURNOUT_POLL_MS = 15_000
+
+/**
+ * Fetches again just after a scheduled election's closing time, so anyone with the page open sees
+ * it close and the results appear without reloading.
+ */
+function useRefetchAtClosingTime(election: Election | undefined, refetch: () => void) {
+  const closesAt = election?.isOpen ? election.closesAt ?? null : null
+  useEffect(() => {
+    if (closesAt == null) return
+    const delay = closesAt - Date.now() + 1_000
+    // setTimeout can't wait longer than about 24 days; a page open that long will poll or be reloaded.
+    if (delay > 2 ** 31 - 1) return
+    const timer = setTimeout(refetch, Math.max(delay, 0))
+    return () => clearTimeout(timer)
+  }, [closesAt, refetch])
+}
+
 const formatNumber = (value: number) => new Intl.NumberFormat("en-US").format(value)
 const plural = (count: number, one: string, many: string) => `${formatNumber(count)} ${count === 1 ? one : many}`
 
@@ -83,12 +110,19 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
           <p className="text-sm text-on-surface-variant">
             {plural(seats, "seat", "seats")} · {plural(election.candidates.length, "candidate", "candidates")} · {plural(voters.length, "ballot", "ballots")} cast
           </p>
+          {election.isOpen && election.closesAt != null ? (
+            <p className="text-sm text-on-surface-variant flex items-center gap-1">
+              <Clock size={16} aria-hidden="true" /> Closes {formatClosingTime(election.closesAt)}
+            </p>
+          ) : <></>}
+          {isAdmin ? <AdminActions election={election} /> : <></>}
         </Card>
 
         {election.isOpen ? (
           <OpenElection
             election={election}
             isAdmin={isAdmin}
+            voterCount={voters.length}
             justCreated={justCreated}
             onCloseElection={onCloseElection}
             isClosing={isClosing}
@@ -128,6 +162,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
               {election.candidates.map((candidate) => (
                 <li key={candidate.id} className="text-sm">
                   {candidate.name}
+                  <CandidateDescription text={candidate.description} className="ml-5 text-xs" />
                 </li>
               ))}
             </ul>
@@ -157,11 +192,13 @@ const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
 const OpenElection: React.FC<{
   election: Election,
   isAdmin: boolean,
+  /** Ballots cast so far, from the results' voter list (which includes everyone who voted). */
+  voterCount: number,
   justCreated: boolean,
   onCloseElection: () => void,
   isClosing: boolean,
   closeError: string | null,
-}> = ({ election, isAdmin, justCreated, onCloseElection, isClosing, closeError }) => {
+}> = ({ election, isAdmin, voterCount, justCreated, onCloseElection, isClosing, closeError }) => {
   return (
     <>
       {isAdmin ? (
@@ -172,11 +209,17 @@ const OpenElection: React.FC<{
         </Card>
       ) : <></>}
 
+      {isAdmin ? <TurnoutCard count={voterCount} /> : <></>}
+
       <Card className="space-y-3">
         <p className="text-sm">
-          {isAdmin
-            ? "Voting is open. When everyone has voted, close the election to count the ballots and show the results."
-            : "Voting is open. Results will appear here once the organizer closes the election."}
+          {election.closesAt != null
+            ? (isAdmin
+              ? `Voting is open until ${formatClosingTime(election.closesAt)}, when the ballots are counted automatically. You can also close it early.`
+              : `Voting is open. Results will appear here when voting closes on ${formatClosingTime(election.closesAt)}.`)
+            : (isAdmin
+              ? "Voting is open. When everyone has voted, close the election to count the ballots and show the results."
+              : "Voting is open. Results will appear here once the organizer closes the election.")}
         </p>
         <Link href={`/vote?electionId=${election.id}`}>
           <TonalButton className="w-full">Vote</TonalButton>
@@ -185,6 +228,39 @@ const OpenElection: React.FC<{
         {closeError ? <ErrorMessage>{closeError}</ErrorMessage> : <></>}
       </Card>
     </>
+  )
+}
+
+/** Edit (while open) and Duplicate, for the election's administrators. */
+const AdminActions: React.FC<{ election: Election }> = ({ election }) => {
+  const hasVotes = election.voters.length > 0
+  return (
+    <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label="Administrator actions">
+      {election.isOpen ? (
+        <Link href={`/edit-election?electionId=${election.id}`}>
+          <TextButton className="ring-1 gap-2"><Pencil size={16} aria-hidden="true" />{hasVotes ? "Change closing time" : "Edit"}</TextButton>
+        </Link>
+      ) : <></>}
+      <Link href={`/create-election?from=${election.id}`}>
+        <TextButton className="ring-1 gap-2"><Copy size={16} aria-hidden="true" />Duplicate</TextButton>
+      </Link>
+    </div>
+  )
+}
+
+/** How many people have voted so far, for administrators while the election is open. Kept current by polling. */
+const TurnoutCard: React.FC<{ count: number }> = ({ count }) => {
+  return (
+    <Card className="space-y-1">
+      <h2 className="text-lg font-bold">Turnout</h2>
+      <p aria-live="polite">
+        <span className="text-3xl font-bold" data-testid="turnout-count">{formatNumber(count)}</span>{" "}
+        <span className="text-sm">{count === 1 ? "person has" : "people have"} voted so far</span>
+      </p>
+      <p className="text-xs text-on-surface-variant">
+        Updates automatically. Results stay hidden until the election closes.
+      </p>
+    </Card>
   )
 }
 
