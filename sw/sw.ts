@@ -9,6 +9,8 @@
 // - Never caches the elections API. Election status and results always come from the network, so a
 //   cached copy can never show stale results.
 // - Leaves cross-origin requests (Firebase Auth, Google APIs, profile photos) alone.
+// - Shows "Results are in" push notifications (sent by the API when an election closes) and opens
+//   the results when one is tapped.
 // - Waits for the user to accept an update (see ServiceWorkerRegistrar) instead of taking over an
 //   open tab mid-session.
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
@@ -46,6 +48,54 @@ const serwist = new Serwist({
 // The page asks the waiting worker to take over once the user taps "Reload".
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+/** What the API sends when an election closes (see ResultsNotifier in elections-api). */
+interface ResultsNotification {
+  title: string;
+  body: string;
+  /** Same-origin path to open, e.g. /view-results?electionId=... */
+  url: string;
+  /** One notification per election: a newer one replaces it. */
+  tag: string;
+}
+
+self.addEventListener("push", (event) => {
+  let message: Partial<ResultsNotification> = {};
+  try {
+    message = event.data?.json() ?? {};
+  } catch {
+    // Not JSON. Still show something: browsers penalise a push that shows no notification.
+  }
+  event.waitUntil(
+    self.registration.showNotification(message.title ?? "Cascade", {
+      body: message.body,
+      tag: message.tag,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url: message.url ?? "/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  // Only ever open pages of this app.
+  const target = new URL(event.notification.data?.url ?? "/", self.location.origin);
+  const url = target.origin === self.location.origin ? target.href : self.location.origin + "/";
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      // Reuse an open window of the app (the installed app's, on a phone) instead of a new one.
+      const existing = windows.find((client) => client.url === url) ?? windows[0];
+      if (existing) {
+        const focused = await existing.focus();
+        if (focused.url !== url) await focused.navigate(url);
+        return;
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
 });
 
 serwist.addEventListeners();

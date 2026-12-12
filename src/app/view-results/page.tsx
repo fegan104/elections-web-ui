@@ -15,6 +15,7 @@ import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
 import { ChevronDown, Clock, Copy, Pencil } from "lucide-react";
+import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
 import { GuestLinksCard } from "@/components/GuestLinksCard";
 
 export default function ViewResults() {
@@ -228,6 +229,7 @@ const OpenElection: React.FC<{
         <Link href={`/vote?electionId=${election.id}`}>
           <TonalButton className="w-full">Vote</TonalButton>
         </Link>
+        <ResultsNotificationToggle electionId={election.id} />
         {isAdmin ? <CloseElectionControl onCloseElection={onCloseElection} isClosing={isClosing} /> : <></>}
         {closeError ? <ErrorMessage>{closeError}</ErrorMessage> : <></>}
       </Card>
