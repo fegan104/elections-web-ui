@@ -94,7 +94,7 @@ test.describe("Managing guest links", () => {
   const ADMIN_ELECTION = { administrators: [CURRENT_USER.id] };
   const guest = (id: string, label: string, hasVoted = false) => ({ id, electionId: "e1", code: `code-${id}`, label, hasVoted });
 
-  test("the organizer makes links, sees who voted, copies them and removes unused ones", async ({ page, api, signIn, context }) => {
+  test("the organizer makes a link to share by hand, sees who voted, copies links and removes unused ones", async ({ page, api, signIn, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     api.json("GET", "elections/results", openResults(ADMIN_ELECTION));
     let guests = [guest("g1", "Grace", true)];
@@ -114,13 +114,29 @@ test.describe("Managing guest links", () => {
 
     const card = page.locator("div", { has: page.getByRole("heading", { name: "Guest links" }) }).last();
     await expect(card.getByText("1 of 1 guests have voted")).toBeVisible();
-    // Adding makes the link right away: a named guest, then an unnamed one (both fields empty).
     const rows = card.getByRole("list", { name: "Guest links" }).locator("li");
-    await card.getByLabel("Name", { exact: true }).fill("Ada");
-    await card.getByLabel("Name", { exact: true }).press("Enter");
+    const origin = new URL(page.url()).origin;
+
+    // The manual link is a secondary option in a dialog: it's made on Create and shown ready to copy.
+    await card.getByRole("button", { name: "Create a link" }).click();
+    const dialog = page.getByRole("dialog", { name: "Create a link" });
+    await dialog.getByLabel("Name (optional)").fill("Ada");
+    await dialog.getByLabel("Name (optional)").press("Enter");
+    const done = page.getByRole("dialog", { name: "Link for Ada" });
+    await expect(done.getByLabel("Voting link")).toHaveValue(`${origin}/vote?electionId=e1&code=code-g2`);
+    await done.getByRole("button", { name: "Copy link" }).click();
+    await expect(done.getByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/vote?electionId=e1&code=code-g2`);
+    await done.getByRole("button", { name: "Done" }).click();
+    await expect(done).toBeHidden();
     await expect(rows).toHaveCount(2);
-    await expect(card.getByLabel("Name", { exact: true })).toHaveValue("");
-    await card.getByRole("button", { name: "Add link" }).click();
+
+    // Without a name it's "Guest N", and the dialog starts fresh.
+    await card.getByRole("button", { name: "Create a link" }).click();
+    await expect(dialog.getByLabel("Name (optional)")).toHaveValue("");
+    await dialog.getByRole("button", { name: "Create link" }).click();
+    await expect(page.getByRole("dialog", { name: "Link for Guest 3" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(rows).toHaveCount(3);
     expect(api.calls("POST", "elections/guest-voters").map(r => r.postDataJSON())).toEqual([
       { labels: ["Ada"], invitees: [], count: 0 },
@@ -133,7 +149,6 @@ test.describe("Managing guest links", () => {
     await expect(card.getByRole("button", { name: "Remove link for Grace" })).toBeDisabled();
 
     await card.getByRole("button", { name: "Copy link for Ada" }).click();
-    const origin = new URL(page.url()).origin;
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/vote?electionId=e1&code=code-g2`);
     await card.getByRole("button", { name: "Copy all links" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -144,7 +159,7 @@ test.describe("Managing guest links", () => {
     await expect(rows).toHaveCount(2);
   });
 
-  test("the organizer invites people by email one at a time or from a pasted list, and can resend", async ({ page, api, signIn }) => {
+  test("the organizer builds a list of people to invite, then sends every invite at once, and can resend", async ({ page, api, signIn }) => {
     api.json("GET", "elections/results", openResults(ADMIN_ELECTION));
     type Guest = ReturnType<typeof guest> & { email?: string; emailed?: boolean };
     let guests: Guest[] = [];
@@ -161,56 +176,68 @@ test.describe("Managing guest links", () => {
       return route.fulfill({ status: 201, json: added });
     });
     api.on("POST", "elections/guest-voters/g3/email", (route) => {
-      guests = guests.map(g => g.id === "g3" ? { ...g, email: g.email, emailed: true } : g);
+      guests = guests.map(g => g.id === "g3" ? { ...g, emailed: true } : g);
       return route.fulfill({ json: guests.find(g => g.id === "g3") });
     });
     await signIn();
     await page.goto("/view-results?electionId=e1");
 
     const card = page.locator("div", { has: page.getByRole("heading", { name: "Guest links" }) }).last();
-    const name = card.getByLabel("Name", { exact: true });
-    const email = card.getByLabel("Email (optional)");
+    const name = card.getByRole("textbox", { name: "Name (optional)" });
+    const email = card.getByLabel("Email", { exact: true });
+    const batch = card.getByRole("list", { name: "Invites to send" }).locator("li");
     const rows = card.getByRole("list", { name: "Guest links" }).locator("li");
+    await expect(card.getByRole("button", { name: "Send invites" })).toBeDisabled();
 
-    // A bad address is caught before anything is sent.
+    // A missing or bad address is caught.
+    await card.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(card.getByText("Enter an email address", { exact: true })).toBeVisible();
     await name.fill("Ada Lovelace");
     await email.fill("ada@example");
-    await card.getByRole("button", { name: "Send invite" }).click();
+    await email.press("Enter");
     await expect(card.getByText("Enter an email address like name@example.com")).toBeVisible();
     await expect(email).toHaveAttribute("aria-invalid", "true");
-    expect(api.calls("POST", "elections/guest-voters")).toHaveLength(0);
 
-    // With an address the button sends an invite at once.
+    // Adding only builds the list: nothing is sent yet.
     await email.fill("ada@example.com");
     await email.press("Enter");
-    await expect(rows).toHaveCount(1);
-    await expect(rows.nth(0)).toContainText("ada@example.com");
-    await expect(rows.nth(0)).toContainText("Emailed");
+    await expect(batch).toHaveCount(1);
+    await expect(batch.nth(0)).toContainText("Ada Lovelace ada@example.com");
     await expect(name).toBeFocused();
     await expect(name).toHaveValue("");
     await expect(email).toHaveValue("");
-    expect(api.calls("POST", "elections/guest-voters")[0].postDataJSON()).toEqual({
-      labels: [], invitees: [{ email: "ada@example.com", name: "Ada Lovelace" }], count: 0,
-    });
 
     // The same address twice is refused.
     await email.fill("ADA@example.com");
-    await card.getByRole("button", { name: "Send invite" }).click();
+    await email.press("Enter");
     await expect(card.getByText("This address is already on the list")).toBeVisible();
-    await email.fill("");
+    await email.fill("bob@example.com");
+    await email.press("Enter");
+    await expect(batch).toHaveCount(2);
 
-    // Many at once from a pasted list.
+    // Many at once from a pasted list, also into the batch.
     await card.getByRole("button", { name: "Paste a list" }).click();
     const dialog = page.getByRole("dialog", { name: "Paste a list" });
     await dialog.getByLabel("Email addresses").fill("grace@example.com\nAlan Turing\talan@typo.co\nada@example.com\nnot an address\n");
     await expect(dialog.getByText("1 line has no email address and will be skipped. 1 address is already on the list.")).toBeVisible();
-    await dialog.getByRole("button", { name: "Add 2 guests" }).click();
+    await dialog.getByRole("button", { name: "Add 2 people" }).click();
     await expect(dialog).toBeHidden();
-    expect(api.calls("POST", "elections/guest-voters")[1].postDataJSON()).toEqual({
-      labels: [], invitees: [{ email: "grace@example.com" }, { email: "alan@typo.co", name: "Alan Turing" }], count: 0,
-    });
+    await expect(batch).toHaveCount(4);
 
+    // People can be taken off before sending.
+    await card.getByRole("button", { name: "Don't invite bob@example.com" }).click();
+    await expect(batch).toHaveCount(3);
+    expect(api.calls("POST", "elections/guest-voters")).toHaveLength(0);
+
+    await card.getByRole("button", { name: "Send 3 invites" }).click();
+    await expect(batch).toHaveCount(0);
+    expect(api.calls("POST", "elections/guest-voters").map(r => r.postDataJSON())).toEqual([{
+      labels: [],
+      invitees: [{ email: "ada@example.com", name: "Ada Lovelace" }, { email: "grace@example.com" }, { email: "alan@typo.co", name: "Alan Turing" }],
+      count: 0,
+    }]);
     await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText("Emailed");
     await expect(rows.nth(2)).toContainText("Not sent");
     await expect(card.getByRole("alert")).toHaveText("1 email couldn't be sent. Check the address, then use Send email to try again.");
 
@@ -219,17 +246,19 @@ test.describe("Managing guest links", () => {
     expect(api.calls("POST", "elections/guest-voters/g3/email")).toHaveLength(1);
   });
 
-  test("an email the server can't send shows its reason and keeps what was typed", async ({ page, api, signIn }) => {
+  test("invites the server can't send show its reason and stay on the list to try again", async ({ page, api, signIn }) => {
     api.json("GET", "elections/results", openResults(ADMIN_ELECTION));
     api.json("GET", "elections/guest-voters", []);
     api.json("POST", "elections/guest-voters", { error: "email_not_configured", message: "Sending email isn't set up on this server yet." }, 503);
     await signIn();
     await page.goto("/view-results?electionId=e1");
     const card = page.locator("div", { has: page.getByRole("heading", { name: "Guest links" }) }).last();
-    await card.getByLabel("Email (optional)").fill("ada@example.com");
-    await card.getByRole("button", { name: "Send invite" }).click();
+    await card.getByLabel("Email", { exact: true }).fill("ada@example.com");
+    await card.getByRole("button", { name: "Add", exact: true }).click();
+    await card.getByRole("button", { name: "Send 1 invite" }).click();
     await expect(card.getByRole("alert")).toHaveText("Sending email isn't set up on this server yet.");
-    await expect(card.getByLabel("Email (optional)")).toHaveValue("ada@example.com");
+    await expect(card.getByRole("list", { name: "Invites to send" }).locator("li")).toHaveCount(1);
+    await expect(card.getByRole("button", { name: "Send 1 invite" })).toBeEnabled();
   });
 
   test("people who aren't the organizer don't see guest links", async ({ page, api, signIn }) => {
