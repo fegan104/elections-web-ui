@@ -169,7 +169,7 @@ const OpenElection: React.FC<{
       {isAdmin ? (
         <Card className="space-y-3">
           <h2 className="text-lg font-bold">{justCreated ? "Your election is ready" : "Invite voters"}</h2>
-          <p className="text-sm">Share this link with voters. Each person can vote once, and can change their vote until you close the election.</p>
+          <p className="text-sm">Share this link with voters. Each person can vote once.</p>
           <SharePanel election={election} />
         </Card>
       ) : <></>}

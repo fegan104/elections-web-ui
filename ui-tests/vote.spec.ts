@@ -8,9 +8,9 @@ const ballotNames = (page: Page) => ballot(page).locator("span.break-words");
 const castVote = (page: Page) => page.getByRole("button", { name: "Cast Vote" });
 const reviewDialog = (page: Page) => page.getByRole("dialog", { name: "Review your ballot" });
 /** Casts the ballot: opens the review step, then confirms it. */
-async function submitBallot(page: Page, confirm = "Submit ballot") {
-  await castVote(page).or(page.getByRole("button", { name: "Update Vote" })).click();
-  await reviewDialog(page).getByRole("button", { name: confirm }).click();
+async function submitBallot(page: Page) {
+  await castVote(page).click();
+  await reviewDialog(page).getByRole("button", { name: "Submit ballot" }).click();
 }
 
 test.describe("Voting", () => {
@@ -137,19 +137,15 @@ test.describe("Voting", () => {
     await submitBallot(page);
     await expect(page.getByText("You've already voted in this election")).toBeVisible();
     await expect(castVote(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Change my vote" })).toHaveCount(0);
   });
 
-  test("someone whose ballot can't be changed is told they already voted instead of getting a ballot", async ({ page, api, signIn }) => {
+  test("someone who already voted is told so instead of getting a ballot", async ({ page, api, signIn }) => {
     api.json("GET", "elections/e1", makeElection({ voters: [CURRENT_USER.id] }));
-    // A ballot cast before votes could be changed.
-    api.json("GET", "elections/ballot", { hasVoted: true, canChange: false, rankings: [] });
     await signIn();
     await page.goto("/vote?electionId=e1");
     await expect(page.getByText("You've already voted in this election")).toBeVisible();
     await expect(page.getByRole("button", { name: "View election results" })).toBeVisible();
     await expect(page.getByText("Available Candidates")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Change my vote" })).toHaveCount(0);
   });
 
   test("a closed election says so instead of showing a ballot", async ({ page, api }) => {

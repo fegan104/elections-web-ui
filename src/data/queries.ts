@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, GuestVoter, VoterBallot } from '@/data/model/models';
+import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, GuestVoter, GuestVoterStatus } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
 import useFirebaseUser, { useAuthHintUid } from './useFirebaseUser';
 import { useQueryElectionId } from './useQueryParams';
@@ -152,8 +152,7 @@ async function requireIdToken(): Promise<string> {
 }
 
 /**
- * Sends a ballot, replacing the voter's earlier one. With a guest code it votes through the guest
- * link and needs no account.
+ * Sends a ballot. With a guest code it votes through the guest link and needs no account.
  */
 async function postVote(
   electionId: ElectionId,
@@ -182,12 +181,8 @@ async function postVote(
   return response;
 }
 
-async function fetchVoterBallot(electionId: ElectionId, guestCode: string | null): Promise<VoterBallot> {
-  const response = guestCode
-    ? await fetch(`${BASE_URL}elections/guest-ballot?electionId=${electionId}&code=${encodeURIComponent(guestCode)}`)
-    : await fetch(`${BASE_URL}elections/ballot?electionId=${electionId}`, {
-      headers: { Authorization: `Bearer ${await requireIdToken()}` },
-    });
+async function fetchGuestVoterStatus(electionId: ElectionId, guestCode: string): Promise<GuestVoterStatus> {
+  const response = await fetch(`${BASE_URL}elections/guest-voter?electionId=${electionId}&code=${encodeURIComponent(guestCode)}`);
 
   await throwIfNotOk(response);
 
@@ -326,18 +321,14 @@ export function useGuestCode(): string | null {
   return code ? code : null;
 }
 
-/**
- * The current voter's ballot in an election: a guest's when the link has a guest code, otherwise
- * the signed-in user's. Idle while signed out without a code.
- */
-export function useVoterBallot(electionId: ElectionId | undefined) {
+/** The guest named by the link's guest code, and whether they have voted. Idle without a code. */
+export function useGuestVoterStatus(electionId: ElectionId | undefined) {
   const guestCode = useGuestCode();
-  const { status, user } = useFirebaseUser();
 
   return useQuery({
-    queryKey: ['voter-ballot', electionId, guestCode ?? user?.uid],
-    queryFn: () => fetchVoterBallot(electionId!, guestCode),
-    enabled: electionId != null && (guestCode != null || (status === 'authenticated' && user != null)),
+    queryKey: ['guest-voter', electionId, guestCode],
+    queryFn: () => fetchGuestVoterStatus(electionId!, guestCode!),
+    enabled: electionId != null && guestCode != null,
     retry: (failureCount, error) => !(error instanceof ApiError && error.status < 500) && failureCount < 2,
   });
 }
@@ -421,7 +412,7 @@ export function useSendVote() {
     mutationFn: ({ electionId, rankings, guestCode }: { electionId: ElectionId; rankings: ElectionCandidate[]; guestCode?: string | null }) =>
       postVote(electionId, rankings, guestCode),
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['voter-ballot', variables.electionId] });
+      queryClient.invalidateQueries({ queryKey: ['guest-voter', variables.electionId] });
       // Invalidate election results since vote count changed
       queryClient.invalidateQueries({ queryKey: ['election-results', variables.electionId] });
       // Also invalidate the election itself (voter count may have changed)

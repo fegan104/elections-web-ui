@@ -28,20 +28,11 @@ export interface ElectionUser {
   isGuest?: boolean;
 }
 
-export interface RankedVote {
-  candidateId: CandidateId;
-  rank: number;
-}
-
-/** The ballot the current voter (signed in, or a guest with a link) cast in an election. */
-export interface VoterBallot {
+/** What a guest's voting link shows before they vote. */
+export interface GuestVoterStatus {
+  /** The guest's name as the organizer wrote it. */
+  label: string;
   hasVoted: boolean;
-  /** False once the election is closed, or for a ballot cast before votes could be changed. */
-  canChange: boolean;
-  /** Best first. */
-  rankings: RankedVote[];
-  /** For a guest link, the guest's name as the organizer wrote it. */
-  guestLabel?: string | null;
 }
 
 /** A guest voting link the organizer made. */

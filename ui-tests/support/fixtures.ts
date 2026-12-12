@@ -177,8 +177,6 @@ export const test = base.extend<Fixtures>({
     // Signed-in home page lists elections; default to none.
     api.status("GET", "elections", 204);
     api.json("GET", "users/authenticated", CURRENT_USER);
-    // The signed-in voter hasn't voted yet.
-    api.json("GET", "elections/ballot", { hasVoted: false, canChange: false, rankings: [] });
     await use(api);
   },
   signIn: async ({ page, api }, use) => {

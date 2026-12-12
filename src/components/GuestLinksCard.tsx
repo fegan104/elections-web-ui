@@ -56,8 +56,7 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
     <Card className="space-y-3">
       <h2 className="text-lg font-bold">Guest links</h2>
       <p className="text-sm">
-        Let people vote without an account. Each link is for one person, who can change their vote until you close the election.
-        Their name appears in the list of voters.
+        Let people vote without an account. Each link is for one person and works once. Their name appears in the list of voters.
       </p>
 
       <div className="space-y-2">

@@ -22,7 +22,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import CircularProgress from "@/components/CircularProgress";
 import { ElectionCandidate, ElectionId } from "@/data/model/models";
-import { ApiError, useCurrentUser, useElection, useGuestCode, useSendVote, useVoterBallot } from "@/data/queries";
+import { ApiError, useCurrentUser, useElection, useGuestCode, useGuestVoterStatus, useSendVote } from "@/data/queries";
 import { TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
 import useFirebaseUser from "@/data/useFirebaseUser";
@@ -44,11 +44,9 @@ function VoteScreen() {
   const { status } = useFirebaseUser()
   const { data: currentUser } = useCurrentUser()
   const guestCode = useGuestCode()
-  const ballotQuery = useVoterBallot(election?.id)
+  const guestQuery = useGuestVoterStatus(election?.id)
   const [items, setItems] = useState<ElectionCandidate[]>([]);
   const [submitted, setSubmitted] = useState(false)
-  /** True while changing a ballot that was already cast. */
-  const [changing, setChanging] = useState(false)
   const [reviewing, setReviewing] = useState(false)
 
   const sensors = useSensors(
@@ -93,37 +91,22 @@ function VoteScreen() {
       {
         onSuccess: () => {
           setSubmitted(true)
-          setChanging(false)
           analyticsEvents.trackVote()
         },
       }
     )
   }
 
-  /** Opens the ballot for changes, starting from the one already cast. */
-  const changeVote = () => {
-    if (!election) return
-    const byId = new Map(election.candidates.map(c => [c.id, c]))
-    const saved = ballotQuery.data?.rankings ?? []
-    if (saved.length > 0) {
-      setItems(saved.map(r => byId.get(r.candidateId)).filter((c): c is ElectionCandidate => c != null))
-    }
-    sendVoteMutation.reset()
-    setSubmitted(false)
-    setChanging(true)
-  }
-
   const errorCode = sendVoteMutation.error instanceof ApiError ? sendVoteMutation.error.code : null
-  const ballotErrorCode = ballotQuery.error instanceof ApiError ? ballotQuery.error.code : null
-  const guestLabel = ballotQuery.data?.guestLabel ?? null
+  const guestErrorCode = guestQuery.error instanceof ApiError ? guestQuery.error.code : null
+  const guestLabel = guestQuery.data?.label ?? null
 
   if (submitted && election) {
     return (
       <VoteMessage
         title="Your ballot was submitted ✅"
-        detail="Thanks for voting. You can change your vote until the organizer closes the election, and results will be shown then."
+        detail="Thanks for voting. Results will be shown once the organizer closes the election."
         electionId={election.id}
-        onChangeVote={changeVote}
       />
     )
   }
@@ -142,7 +125,7 @@ function VoteScreen() {
 
   if (!election) return null
 
-  if (guestCode && ballotErrorCode === "guest_voter_not_found") {
+  if (guestCode && guestErrorCode === "guest_voter_not_found") {
     return (
       <VoteMessage
         title="This voting link isn't valid"
@@ -162,25 +145,15 @@ function VoteScreen() {
     )
   }
 
-  if (ballotQuery.isLoading) {
+  if (guestQuery.isLoading) {
     return (<CircularProgress />)
   }
 
-  const ballot = ballotQuery.data
-  // Fall back to the election's voter list if the ballot couldn't be loaded.
-  const hasVoted = errorCode === "already_voted" || (ballot?.hasVoted ?? (
-    !guestCode && status === "authenticated" && currentUser != null && election.voters.includes(currentUser.id)
-  ))
-  if (hasVoted && !changing) {
-    const canChange = ballot?.canChange === true && errorCode !== "already_voted"
-    return canChange ? (
-      <VoteMessage
-        title="You've voted in this election"
-        detail="You can change your vote until the organizer closes the election. Results will be shown then."
-        electionId={election.id}
-        onChangeVote={changeVote}
-      />
-    ) : (
+  const hasVoted = errorCode === "already_voted" || (guestCode
+    ? guestQuery.data?.hasVoted === true
+    : status === "authenticated" && currentUser != null && election.voters.includes(currentUser.id))
+  if (hasVoted) {
+    return (
       <VoteMessage
         title="You've already voted in this election"
         detail="Each person can vote once. Results will be shown once the organizer closes the election."
@@ -221,7 +194,6 @@ function VoteScreen() {
             canVote={canVote}
             showSignIn={!canVote && status === 'unauthenticated'}
             onReview={() => setReviewing(true)}
-            submitLabel={changing ? "Update Vote" : "Cast Vote"}
             electionId={election.id}
             isVoting={sendVoteMutation.isPending}
           />
@@ -239,7 +211,6 @@ function VoteScreen() {
         open={reviewing}
         ranked={items}
         unranked={election.candidates.filter(c => !items.some(it => it.id === c.id))}
-        submitLabel={changing ? "Update vote" : "Submit ballot"}
         onCancel={() => setReviewing(false)}
         onConfirm={castVote}
       />
@@ -251,11 +222,10 @@ function VoteScreen() {
  * A Material 3 dialog that shows the ballot as it will be counted before it is sent: the ranking in
  * order and the candidates left unranked.
  */
-function BallotReviewDialog({ open, ranked, unranked, submitLabel, onCancel, onConfirm }: {
+function BallotReviewDialog({ open, ranked, unranked, onCancel, onConfirm }: {
   open: boolean,
   ranked: ElectionCandidate[],
   unranked: ElectionCandidate[],
-  submitLabel: string,
   onCancel: () => void,
   onConfirm: () => void,
 }) {
@@ -279,7 +249,7 @@ function BallotReviewDialog({ open, ranked, unranked, submitLabel, onCancel, onC
       <div className="p-6 space-y-4">
         <h2 id="review-title" className="text-2xl">Review your ballot</h2>
         <p className="text-sm text-on-surface-variant">
-          Your votes go to your first choice, then move down your list if that candidate is elected or eliminated.
+          You can&apos;t change your ballot after you submit it. Your vote goes to your first choice, then move down your list if that candidate is elected or eliminated.
         </p>
         <ol aria-label="Ballot to submit" className="space-y-2 max-h-[40vh] overflow-y-auto">
           {ranked.map((c, index) => (
@@ -296,29 +266,21 @@ function BallotReviewDialog({ open, ranked, unranked, submitLabel, onCancel, onC
         ) : <></>}
         <div className="flex justify-end gap-2 pt-2">
           <TextButton onClick={onCancel}>Keep editing</TextButton>
-          <TonalButton onClick={onConfirm}>{submitLabel}</TonalButton>
+          <TonalButton onClick={onConfirm}>Submit ballot</TonalButton>
         </div>
       </div>
     </dialog>
   )
 }
 
-function VoteMessage({ title, detail, electionId, onChangeVote }: {
-  title: string,
-  detail: string,
-  electionId: ElectionId,
-  onChangeVote?: () => void,
-}) {
+function VoteMessage({ title, detail, electionId }: { title: string, detail: string, electionId: ElectionId }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 text-center">
       <h3 className="text-lg font-bold">{title}</h3>
       <p className="text-sm max-w-md">{detail}</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        {onChangeVote ? <TextButton className="ring-1" onClick={onChangeVote}>Change my vote</TextButton> : <></>}
-        <Link passHref href={`/view-results?electionId=${electionId}`}>
-          <TonalButton>View election results</TonalButton>
-        </Link>
-      </div>
+      <Link passHref href={`/view-results?electionId=${electionId}`}>
+        <TonalButton>View election results</TonalButton>
+      </Link>
     </div>
   )
 }
@@ -332,7 +294,6 @@ function BallotCard({
   canVote,
   showSignIn,
   onReview,
-  submitLabel,
   electionId,
   isVoting,
 }: {
@@ -344,7 +305,6 @@ function BallotCard({
   canVote: boolean,
   showSignIn: boolean,
   onReview: () => void,
-  submitLabel: string,
   electionId: ElectionId,
   isVoting: boolean,
 }) {
@@ -394,7 +354,7 @@ function BallotCard({
       </div>
 
       <TonalButton className={`w-full ${canVote ? "" : "hidden"}`} onClick={onReview} disabled={(items.length == 0) || isVoting}>
-        {isVoting ? <CircularProgress size={24} /> : submitLabel}
+        {isVoting ? <CircularProgress size={24} /> : "Cast Vote"}
       </TonalButton>
     </Card>
   </div>;

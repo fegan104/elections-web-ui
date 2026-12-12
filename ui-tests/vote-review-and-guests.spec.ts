@@ -49,51 +49,10 @@ test.describe("Reviewing a ballot before it's sent", () => {
   });
 });
 
-test.describe("Changing a vote", () => {
-  test.beforeEach(async ({ api }) => {
-    api.json("GET", "elections/e1", makeElection({ voters: [CURRENT_USER.id] }));
-    api.json("GET", "elections/ballot", { hasVoted: true, canChange: true, rankings: [{ candidateId: "b", rank: 1 }, { candidateId: "d", rank: 2 }] });
-    api.on("POST", "elections/vote", (route) => route.fulfill({ status: 200, body: "" }));
-  });
-
-  test("someone who voted can open their ballot, change it and send it again", async ({ page, api, signIn }) => {
-    await signIn();
-    await page.goto("/vote?electionId=e1");
-    await expect(page.getByText("You've voted in this election")).toBeVisible();
-    await expect(page.getByText("You can change your vote until the organizer closes the election.")).toBeVisible();
-
-    await page.getByRole("button", { name: "Change my vote" }).click();
-    await expect(ballotNames(page)).toHaveText(["Bob", "Dmitri"]);
-    await page.getByRole("button", { name: "Move Dmitri up" }).click();
-    await page.getByRole("button", { name: "Update Vote" }).click();
-    await reviewDialog(page).getByRole("button", { name: "Update vote" }).click();
-
-    await expect(page.getByText("Your ballot was submitted")).toBeVisible();
-    expect(api.calls("POST", "elections/vote")[0].postDataJSON()).toEqual([{ candidateId: "d", rank: 1 }, { candidateId: "b", rank: 2 }]);
-  });
-
-  test("right after voting, Change my vote reopens the ballot just sent", async ({ page, api, signIn }) => {
-    api.json("GET", "elections/ballot", { hasVoted: false, canChange: false, rankings: [] });
-    api.json("GET", "elections/e1", makeElection());
-    await signIn();
-    await page.goto("/vote?electionId=e1");
-    await available(page).filter({ hasText: "Alice" }).click();
-    await page.getByRole("button", { name: "Cast Vote" }).click();
-    await reviewDialog(page).getByRole("button", { name: "Submit ballot" }).click();
-    await expect(page.getByText("Your ballot was submitted")).toBeVisible();
-
-    api.json("GET", "elections/ballot", { hasVoted: true, canChange: true, rankings: [{ candidateId: "a", rank: 1 }] });
-    await page.getByRole("button", { name: "Change my vote" }).click();
-    await expect(ballotNames(page)).toHaveText(["Alice"]);
-    await expect(page.getByRole("button", { name: "Update Vote" })).toBeEnabled();
-    expect(api.calls("POST", "elections/vote")).toHaveLength(1);
-  });
-});
-
 test.describe("Guest voting links", () => {
   test.beforeEach(async ({ api }) => {
     api.json("GET", "elections/e1", makeElection());
-    api.json("GET", "elections/guest-ballot", { hasVoted: false, canChange: true, rankings: [], guestLabel: "Ada" });
+    api.json("GET", "elections/guest-voter", { label: "Ada", hasVoted: false });
   });
 
   test("a guest votes without an account through their link", async ({ page, api }) => {
@@ -116,15 +75,15 @@ test.describe("Guest voting links", () => {
     expect(api.calls("POST", "elections/vote")).toHaveLength(0);
   });
 
-  test("a guest who already voted can change their vote with the same link", async ({ page, api }) => {
-    api.json("GET", "elections/guest-ballot", { hasVoted: true, canChange: true, rankings: [{ candidateId: "c", rank: 1 }], guestLabel: "Ada" });
+  test("a guest link that was already used says so instead of showing a ballot", async ({ page, api }) => {
+    api.json("GET", "elections/guest-voter", { label: "Ada", hasVoted: true });
     await page.goto("/vote?electionId=e1&code=abc123");
-    await page.getByRole("button", { name: "Change my vote" }).click();
-    await expect(ballotNames(page)).toHaveText(["Carmen"]);
+    await expect(page.getByText("You've already voted in this election")).toBeVisible();
+    await expect(page.getByText("Available Candidates")).toHaveCount(0);
   });
 
   test("a link with an unknown code says it isn't valid", async ({ page, api }) => {
-    api.json("GET", "elections/guest-ballot", { error: "guest_voter_not_found", message: "This voting link isn't valid for this election." }, 404);
+    api.json("GET", "elections/guest-voter", { error: "guest_voter_not_found", message: "This voting link isn't valid for this election." }, 404);
     await page.goto("/vote?electionId=e1&code=wrong");
     await expect(page.getByText("This voting link isn't valid")).toBeVisible();
     await expect(page.getByText("Available Candidates")).toHaveCount(0);
