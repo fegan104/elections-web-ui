@@ -6,6 +6,12 @@ const ballot = (page: Page) => page.getByRole("list", { name: "Your ranking" }).
 /** Candidate names on the ballot, in ranked order. */
 const ballotNames = (page: Page) => ballot(page).locator("span.break-words");
 const castVote = (page: Page) => page.getByRole("button", { name: "Cast Vote" });
+const reviewDialog = (page: Page) => page.getByRole("dialog", { name: "Review your ballot" });
+/** Casts the ballot: opens the review step, then confirms it. */
+async function submitBallot(page: Page) {
+  await castVote(page).click();
+  await reviewDialog(page).getByRole("button", { name: "Submit ballot" }).click();
+}
 
 test.describe("Voting", () => {
   test.beforeEach(async ({ api }) => {
@@ -91,9 +97,9 @@ test.describe("Voting", () => {
     await page.goto("/vote?electionId=e1");
     await available(page).filter({ hasText: "Dmitri" }).click();
     await available(page).filter({ hasText: "Bob" }).click();
-    await castVote(page).click();
+    await submitBallot(page);
 
-    await expect(page.getByText("Your ballot was submitted successfully")).toBeVisible();
+    await expect(page.getByText("Your ballot was submitted")).toBeVisible();
     const request = api.calls("POST", "elections/vote")[0];
     expect(new URL(request.url()).searchParams.get("electionId")).toBe("e1");
     expect(request.postDataJSON()).toEqual([{ candidateId: "d", rank: 1 }, { candidateId: "b", rank: 2 }]);
@@ -108,7 +114,7 @@ test.describe("Voting", () => {
     await signIn();
     await page.goto("/vote?electionId=e1");
     await available(page).filter({ hasText: "Alice" }).click();
-    await castVote(page).click();
+    await submitBallot(page);
     await expect(page.getByText("There was a problem submitting your ballot. Try again.")).toBeVisible();
     await expect(ballotNames(page)).toHaveText(["Alice"]);
     await expect(castVote(page)).toBeEnabled();
@@ -119,7 +125,7 @@ test.describe("Voting", () => {
     await signIn();
     await page.goto("/vote?electionId=e1");
     await available(page).filter({ hasText: "Alice" }).click();
-    await castVote(page).click();
+    await submitBallot(page);
     await expect(page.getByRole("alert").filter({ hasText: "Each candidate" })).toHaveText("Each candidate can only be ranked once.");
   });
 
@@ -128,7 +134,7 @@ test.describe("Voting", () => {
     await signIn();
     await page.goto("/vote?electionId=e1");
     await available(page).filter({ hasText: "Alice" }).click();
-    await castVote(page).click();
+    await submitBallot(page);
     await expect(page.getByText("You've already voted in this election")).toBeVisible();
     await expect(castVote(page)).toHaveCount(0);
   });

@@ -24,6 +24,25 @@ export interface ElectionCandidate {
 export interface ElectionUser {
   id: UserId;
   name: string;
+  /** True for someone who voted through a guest link instead of an account. */
+  isGuest?: boolean;
+}
+
+/** What a guest's voting link shows before they vote. */
+export interface GuestVoterStatus {
+  /** The guest's name as the organizer wrote it. */
+  label: string;
+  hasVoted: boolean;
+}
+
+/** A guest voting link the organizer made. */
+export interface GuestVoter {
+  id: UserId;
+  electionId: ElectionId;
+  /** The one-time code in the guest's voting link. */
+  code: string;
+  label: string;
+  hasVoted: boolean;
 }
 
 export interface CandidateResult {
