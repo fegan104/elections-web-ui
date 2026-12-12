@@ -30,6 +30,7 @@ import { analyticsEvents } from "@/data/firebaseClient";
 import Link from "next/link";
 import { User } from "firebase/auth";
 import { ArrowDown, ArrowUp, Check, X } from "lucide-react";
+import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
 
 export default function Vote() {
   return (
@@ -108,6 +109,7 @@ function VoteScreen() {
         title="Your ballot was submitted successfully ✅"
         detail="Thanks for voting. Results will be shown once the organizer closes the election."
         electionId={election.id}
+        offerNotification
       />
     )
   }
@@ -144,6 +146,7 @@ function VoteScreen() {
         title="You've already voted in this election"
         detail="Each person can vote once. Results will be shown once the organizer closes the election."
         electionId={election.id}
+        offerNotification
       />
     )
   }
@@ -188,11 +191,22 @@ function VoteScreen() {
   )
 }
 
-function VoteMessage({ title, detail, electionId }: { title: string, detail: string, electionId: ElectionId }) {
+function VoteMessage({ title, detail, electionId, offerNotification = false }: {
+  title: string,
+  detail: string,
+  electionId: ElectionId,
+  /** Offer a "results are in" notification (only while the election is open). */
+  offerNotification?: boolean,
+}) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 text-center">
       <h3 className="text-lg font-bold">{title}</h3>
       <p className="text-sm max-w-md">{detail}</p>
+      {offerNotification ? (
+        <div className="w-full max-w-md text-left">
+          <ResultsNotificationToggle electionId={electionId} />
+        </div>
+      ) : <></>}
       <Link passHref href={`/view-results?electionId=${electionId}`}>
         <TonalButton>View election results</TonalButton>
       </Link>
