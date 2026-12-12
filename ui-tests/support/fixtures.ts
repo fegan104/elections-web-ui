@@ -8,17 +8,19 @@ export const API = "https://elections.frankegan.com/api/v1/";
 export const TEST_USER = { uid: "user-1", email: "voter@example.com", password: "correct-horse" };
 /** The signed-in person's account in the elections API (GET users/authenticated). */
 export const CURRENT_USER = { id: "me", name: "Test Voter" };
+/** A Google account: a name and photo, no password. */
+export const GOOGLE_USER = { uid: "google-1", email: "ada@gmail.com", displayName: "Ada Lovelace", photoUrl: "https://lh3.googleusercontent.com/a/ada" };
 
 function base64url(value: object) {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
 /** An unsigned JWT with the claims the Firebase SDK reads. The SDK never verifies the signature. */
-export function fakeIdToken(uid = TEST_USER.uid, email = TEST_USER.email) {
+export function fakeIdToken(uid = TEST_USER.uid, email = TEST_USER.email, provider = "password") {
   const now = Math.floor(Date.now() / 1000);
   return [
     base64url({ alg: "RS256", typ: "JWT" }),
-    base64url({ sub: uid, user_id: uid, email, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: "password" } }),
+    base64url({ sub: uid, user_id: uid, email, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: provider } }),
     "signature",
   ].join(".");
 }
@@ -33,6 +35,8 @@ export class FakeFirebaseAuth {
   calls: { method: string; body: Record<string, unknown> }[] = [];
   /** Server error code to return from accounts:signUp, e.g. "EMAIL_EXISTS". */
   signUpError: string | null = null;
+  /** Set once someone finishes Google sign-in (accounts:signInWithIdp); accounts:lookup then returns them. */
+  googleSignedIn = false;
 
   constructor(private page: Page) {}
 
@@ -66,7 +70,30 @@ export class FakeFirebaseAuth {
       case "accounts:signUp":
         if (this.signUpError) return this.error(route, this.signUpError);
         return route.fulfill({ json: { kind: "identitytoolkit#SignupNewUserResponse", ...this.session(String(body.email)) } });
+      case "accounts:signInWithIdp":
+        this.googleSignedIn = true;
+        return route.fulfill({
+          json: {
+            kind: "identitytoolkit#VerifyAssertionResponse", providerId: "google.com", federatedId: "https://accounts.google.com/1",
+            localId: GOOGLE_USER.uid, email: GOOGLE_USER.email, emailVerified: true, displayName: GOOGLE_USER.displayName, photoUrl: GOOGLE_USER.photoUrl,
+            idToken: fakeIdToken(GOOGLE_USER.uid, GOOGLE_USER.email, "google.com"), refreshToken: "refresh", expiresIn: "3600", isNewUser: true,
+          },
+        });
+      case "projects":
+        // Checked before a redirect sign-in: is this page's domain allowed?
+        return route.fulfill({ json: { projectId: "scottish-stv", authorizedDomains: ["localhost", "elections.frankegan.com"] } });
       case "accounts:lookup":
+        if (this.googleSignedIn) {
+          return route.fulfill({
+            json: {
+              users: [{
+                localId: GOOGLE_USER.uid, email: GOOGLE_USER.email, emailVerified: true, displayName: GOOGLE_USER.displayName, photoUrl: GOOGLE_USER.photoUrl,
+                providerUserInfo: [{ providerId: "google.com", rawId: "1", federatedId: "https://accounts.google.com/1", email: GOOGLE_USER.email, displayName: GOOGLE_USER.displayName, photoUrl: GOOGLE_USER.photoUrl }],
+                validSince: "0", lastLoginAt: "0", createdAt: "0",
+              }],
+            },
+          });
+        }
         return route.fulfill({
           json: {
             users: [{ localId: TEST_USER.uid, email: TEST_USER.email, emailVerified: false, displayName: "Test Voter", providerUserInfo: [], validSince: "0", lastLoginAt: "0", createdAt: "0" }],
