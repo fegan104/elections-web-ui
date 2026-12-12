@@ -144,10 +144,6 @@ test.describe("Managing guest links", () => {
 
     await card.getByRole("button", { name: "Copy link for Ada" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/vote?electionId=e1&code=code-g2`);
-    await card.getByRole("button", { name: "Copy all links" }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      [`Grace: ${origin}/vote?electionId=e1&code=code-g1`, `Ada: ${origin}/vote?electionId=e1&code=code-g2`, `Bob: ${origin}/vote?electionId=e1&code=code-g3`].join("\n"),
-    );
 
     await card.getByRole("button", { name: "Remove link for Bob" }).click();
     await expect(rows).toHaveCount(2);

@@ -97,14 +97,7 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
 
       {guests && guests.length > 0 ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm text-on-surface-variant">{voted} of {guests.length} guests have voted</p>
-            <TextButton
-              onClick={() => copy("all", guests.map(g => `${g.label}: ${guestVotingUrl(origin, g)}`).join("\n"))}
-            >
-              {copiedId === "all" ? "Copied!" : "Copy all links"}
-            </TextButton>
-          </div>
+          <p className="text-sm text-on-surface-variant">{voted} of {guests.length} guests have voted</p>
           <ul aria-label="Guest links" className="divide-y divide-outline-variant rounded-lg border border-outline-variant">
             {guests.map(guest => (
               <li key={guest.id} className="flex items-center gap-2 px-3 py-1">
