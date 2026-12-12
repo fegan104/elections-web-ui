@@ -5,6 +5,7 @@ import FloatingActionButton, { TextButton, TonalButton } from "@/components/Butt
 import { ErrorMessage } from "@/components/ErrorMessage";
 import useFirebaseUser from "@/data/useFirebaseUser";
 import { CirclePlus } from "lucide-react";
+import { formatClosingTime } from "@/data/closingTime"
 import Link from "next/link";
 
 export default function Home() {
@@ -190,6 +191,9 @@ const ElectionStatus: React.FC<{ election: Election }> = ({ election }) => {
         <span className="text-base font-bold">Status: </span>
         <span className="text-base">{election.isOpen ? "Open" : "Closed"}</span>
       </div>
+      {election.isOpen && election.closesAt != null ? (
+        <div className="text-sm">Closes {formatClosingTime(election.closesAt)}</div>
+      ) : <></>}
 
       <div>
         <h3 className="font-bold">Candidates:</h3>
