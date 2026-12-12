@@ -1,8 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser } from '@/data/model/models';
+import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, GuestVoter, VoterBallot } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
 import useFirebaseUser, { useAuthHintUid } from './useFirebaseUser';
 import { useQueryElectionId } from './useQueryParams';
+import { useSearchParams } from 'next/navigation';
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -140,34 +141,91 @@ async function postCreateElection(request: CreateElectionRequest): Promise<Elect
   return response.json();
 }
 
-async function postVote(
-  electionId: ElectionId,
-  rankings: ElectionCandidate[]
-): Promise<Response> {
+/** The signed-in user's ID token, or an error asking them to sign in. */
+async function requireIdToken(): Promise<string> {
   await auth.authStateReady();
   const idToken = await auth.currentUser?.getIdToken();
-
   if (!idToken) {
     throw new Error('You must be signed in to complete that action.');
   }
+  return idToken;
+}
 
+/**
+ * Sends a ballot, replacing the voter's earlier one. With a guest code it votes through the guest
+ * link and needs no account.
+ */
+async function postVote(
+  electionId: ElectionId,
+  rankings: ElectionCandidate[],
+  guestCode?: string | null,
+): Promise<Response> {
   const request = rankings.map((candidate, index) => ({
     candidateId: candidate.id,
     rank: index + 1,
   }));
 
-  const response = await fetch(`${BASE_URL}elections/vote?electionId=${electionId}`, {
+  const url = guestCode
+    ? `${BASE_URL}elections/guest-vote?electionId=${electionId}&code=${encodeURIComponent(guestCode)}`
+    : `${BASE_URL}elections/vote?electionId=${electionId}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!guestCode) headers.Authorization = `Bearer ${await requireIdToken()}`;
+
+  const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers,
     body: JSON.stringify(request),
   });
 
   await throwIfNotOk(response);
 
   return response;
+}
+
+async function fetchVoterBallot(electionId: ElectionId, guestCode: string | null): Promise<VoterBallot> {
+  const response = guestCode
+    ? await fetch(`${BASE_URL}elections/guest-ballot?electionId=${electionId}&code=${encodeURIComponent(guestCode)}`)
+    : await fetch(`${BASE_URL}elections/ballot?electionId=${electionId}`, {
+      headers: { Authorization: `Bearer ${await requireIdToken()}` },
+    });
+
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
+async function fetchGuestVoters(electionId: ElectionId): Promise<GuestVoter[]> {
+  const response = await fetch(`${BASE_URL}elections/guest-voters?electionId=${electionId}`, {
+    headers: { Authorization: `Bearer ${await requireIdToken()}` },
+  });
+
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
+async function postGuestVoters(electionId: ElectionId, labels: string[], count: number): Promise<GuestVoter[]> {
+  const response = await fetch(`${BASE_URL}elections/guest-voters?electionId=${electionId}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await requireIdToken()}`,
+    },
+    body: JSON.stringify({ labels, count }),
+  });
+
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
+async function deleteGuestVoter(electionId: ElectionId, guestVoterId: string): Promise<void> {
+  const response = await fetch(`${BASE_URL}elections/guest-voters/${guestVoterId}?electionId=${electionId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${await requireIdToken()}` },
+  });
+
+  await throwIfNotOk(response);
 }
 
 async function closeElection(electionId: ElectionId): Promise<ElectionWinnersResponse> {
@@ -262,6 +320,63 @@ export function useElection() {
   });
 }
 
+/** The guest code from a guest voting link (`/vote?electionId=…&code=…`), or null. */
+export function useGuestCode(): string | null {
+  const code = useSearchParams().get('code');
+  return code ? code : null;
+}
+
+/**
+ * The current voter's ballot in an election: a guest's when the link has a guest code, otherwise
+ * the signed-in user's. Idle while signed out without a code.
+ */
+export function useVoterBallot(electionId: ElectionId | undefined) {
+  const guestCode = useGuestCode();
+  const { status, user } = useFirebaseUser();
+
+  return useQuery({
+    queryKey: ['voter-ballot', electionId, guestCode ?? user?.uid],
+    queryFn: () => fetchVoterBallot(electionId!, guestCode),
+    enabled: electionId != null && (guestCode != null || (status === 'authenticated' && user != null)),
+    retry: (failureCount, error) => !(error instanceof ApiError && error.status < 500) && failureCount < 2,
+  });
+}
+
+/** The guest voting links of an election the signed-in user administers. */
+export function useGuestVoters(electionId: ElectionId, enabled: boolean) {
+  const { user } = useFirebaseUser();
+
+  return useQuery({
+    queryKey: ['guest-voters', electionId, user?.uid],
+    queryFn: () => fetchGuestVoters(electionId),
+    enabled: enabled && user != null,
+  });
+}
+
+export function useCreateGuestVoters() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ electionId, labels, count }: { electionId: ElectionId; labels: string[]; count: number }) =>
+      postGuestVoters(electionId, labels, count),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['guest-voters', variables.electionId] });
+    },
+  });
+}
+
+export function useDeleteGuestVoter() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ electionId, guestVoterId }: { electionId: ElectionId; guestVoterId: string }) =>
+      deleteGuestVoter(electionId, guestVoterId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['guest-voters', variables.electionId] });
+    },
+  });
+}
+
 export function useElectionResults() {
   const electionIdQueryParam = useQueryElectionId();
 
@@ -303,9 +418,10 @@ export function useSendVote() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ electionId, rankings }: { electionId: ElectionId; rankings: ElectionCandidate[] }) =>
-      postVote(electionId, rankings),
+    mutationFn: ({ electionId, rankings, guestCode }: { electionId: ElectionId; rankings: ElectionCandidate[]; guestCode?: string | null }) =>
+      postVote(electionId, rankings, guestCode),
     onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['voter-ballot', variables.electionId] });
       // Invalidate election results since vote count changed
       queryClient.invalidateQueries({ queryKey: ['election-results', variables.electionId] });
       // Also invalidate the election itself (voter count may have changed)
