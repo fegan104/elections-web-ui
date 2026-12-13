@@ -74,6 +74,7 @@ test.describe("Results for a closed election", () => {
     await expect(row(page, "Dmitri")).toContainText("Eliminated");
     await expect.poll(() => barFraction(row(page, "Dmitri"))).toBe(0);
     await expect(page.locator('figure li[aria-label^="Exhausted"]')).toContainText("3");
+    await page.getByText("Round 3 in numbers").click();
     await expect(page.getByText("Carmen — 27 votes")).toBeVisible();
 
     await next(page).click();
@@ -130,7 +131,7 @@ test.describe("Results for an open election", () => {
     api.json("GET", "elections/results", adminResults());
     await signIn();
     await page.goto("/view-results?electionId=e1");
-    await expect(page.getByRole("heading", { name: "Invite voters" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Link" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByLabel("Voting link", { exact: true })).toHaveValue("http://localhost:3100/vote?electionId=e1");
     await expect(page.getByRole("img", { name: "QR code for the voting link" })).toBeVisible();
     await page.getByRole("button", { name: "Copy link" }).click();
@@ -142,7 +143,7 @@ test.describe("Results for an open election", () => {
     api.json("GET", "elections/results", adminResults());
     await signIn();
     await page.goto("/view-results?electionId=e1&created=1");
-    await expect(page.getByRole("heading", { name: "Your election is ready" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Your election is ready. Share the link below with voters." })).toBeVisible();
   });
 
   test("closing asks for confirmation, then calls the API with the user's token and shows the results", async ({ page, api, signIn }) => {

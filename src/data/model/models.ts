@@ -83,6 +83,9 @@ export interface VoteCountingResponse {
 
 export interface ElectionWinnersResponse {
   election: Election
+  /** Who voted. Always empty for an invite-only election, whose voters stay private. */
   voters: ElectionUser[],
+  /** How many voted, invite-only elections included. Missing from older API versions. */
+  voterCount?: number,
   voteCountingResponse: VoteCountingResponse | null
 }

@@ -1,10 +1,10 @@
 "use client"
-import { TextButton, TonalButton } from "@/components/Buttons";
+import { FilledButton, TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
 import { useShareableVotingUrl } from "@/data/electionsClient";
-import { useElectionResults, useCloseElection, useCurrentUser } from "@/data/queries";
+import { useElectionResults, useCloseElection, useCurrentUser, useGuestVoters } from "@/data/queries";
 import { analyticsEvents } from "@/data/firebaseClient";
-import { Election, ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
+import { Election, ElectionUser, ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
 import CircularProgress from "@/components/CircularProgress";
 import { Suspense, useEffect, useState } from "react";
 import { CandidateDescription } from "@/components/CandidateDescription";
@@ -14,9 +14,10 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
-import { ChevronDown, Clock, Copy, Lock, Pencil } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Link2, Lock, Mail, PartyPopper, Pencil, Square, Users } from "lucide-react";
+import { Tabs } from "@/components/Tabs";
 import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
-import { GuestLinksCard } from "@/components/GuestLinksCard";
+import { GuestInvites } from "@/components/GuestInvites";
 
 export default function ViewResults() {
 
@@ -97,41 +98,58 @@ function useRefetchAtClosingTime(election: Election | undefined, refetch: () => 
 const formatNumber = (value: number) => new Intl.NumberFormat("en-US").format(value)
 const plural = (count: number, one: string, many: string) => `${formatNumber(count)} ${count === 1 ? one : many}`
 
+/**
+ * The page is three parts, top to bottom: the election (status, what to do now, admin actions),
+ * then either the administrator's Voters card (open) or the results (closed), then the details.
+ */
 const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCreated, onCloseElection, isClosing, closeError }) => {
   const { election, voters, voteCountingResponse } = data
+  // Invite-only elections never list who voted, only how many.
+  const ballots = data.voterCount ?? voters.length
   const seats = election.numWinners
+  const showVoterList = !election.isPrivate && !(isAdmin && election.isOpen)
 
   return (
     <div className="flex flex-col items-center w-full space-y-4">
       <div className="w-full max-w-[560px] space-y-4">
-        <Card className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold flex-1">{election.name}</h1>
-            {election.isPrivate ? <InviteOnlyBadge /> : <></>}
-            <StatusBadge isOpen={election.isOpen} />
+        <Card className="space-y-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold flex-1">{election.name}</h1>
+              {election.isPrivate ? <InviteOnlyBadge /> : <></>}
+              <StatusBadge isOpen={election.isOpen} />
+            </div>
+            <p className="text-sm text-on-surface-variant">
+              {plural(seats, "seat", "seats")} · {plural(election.candidates.length, "candidate", "candidates")} · {plural(ballots, "ballot", "ballots")} cast
+            </p>
+            {election.isOpen && election.closesAt != null ? (
+              <p className="text-sm text-on-surface-variant flex items-center gap-1">
+                <Clock size={16} aria-hidden="true" /> Closes {formatClosingTime(election.closesAt)}
+              </p>
+            ) : <></>}
           </div>
-          <p className="text-sm text-on-surface-variant">
-            {plural(seats, "seat", "seats")} · {plural(election.candidates.length, "candidate", "candidates")} · {plural(voters.length, "ballot", "ballots")} cast
-          </p>
-          {election.isOpen && election.closesAt != null ? (
-            <p className="text-sm text-on-surface-variant flex items-center gap-1">
-              <Clock size={16} aria-hidden="true" /> Closes {formatClosingTime(election.closesAt)}
+
+          {isAdmin && justCreated && election.isOpen ? (
+            <p role="status" className="flex items-center gap-2 rounded-md bg-primary-container text-on-primary-container px-3 py-2 text-sm">
+              <PartyPopper size={18} aria-hidden="true" className="shrink-0" />
+              {election.isPrivate ? "Your election is ready. Invite voters below." : "Your election is ready. Share the link below with voters."}
             </p>
           ) : <></>}
-          {isAdmin ? <AdminActions election={election} /> : <></>}
+
+          {election.isOpen ? <VotingStatus election={election} isAdmin={isAdmin} /> : <></>}
+
+          {isAdmin ? (
+            <AdminActions
+              election={election}
+              hasVotes={election.voters.length > 0}
+              onCloseElection={onCloseElection}
+              isClosing={isClosing}
+            />
+          ) : <></>}
+          {closeError ? <ErrorMessage>{closeError}</ErrorMessage> : <></>}
         </Card>
 
-        {election.isOpen ? (
-          <OpenElection
-            election={election}
-            isAdmin={isAdmin}
-            voterCount={voters.length}
-            justCreated={justCreated}
-            onCloseElection={onCloseElection}
-            isClosing={isClosing}
-            closeError={closeError}
-          />
-        ) : <></>}
+        {isAdmin && election.isOpen ? <VotersCard data={data} ballots={ballots} /> : <></>}
 
         {voteCountingResponse != null ? (
           <>
@@ -139,7 +157,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
               <h2 className="text-lg font-bold">{voteCountingResponse.winners.length === 1 ? "Winner" : "Winners"}</h2>
               <ol className="space-y-1" aria-label="Winners">
                 {voteCountingResponse.winners.map((winner) => (
-                  <li key={winner.candidate.id} className="flex items-baseline justify-between gap-4 rounded-md bg-primary-container px-3 py-2">
+                  <li key={winner.candidate.id} className="flex items-baseline justify-between gap-4 rounded-md bg-primary-container text-on-primary-container px-3 py-2">
                     <span className="font-bold text-lg break-words min-w-0">{winner.candidate.name}</span>
                     <span className="text-sm whitespace-nowrap">{formatNumber(winner.votes)} votes</span>
                   </li>
@@ -149,12 +167,10 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
             </Card>
 
             {voteCountingResponse.rounds.length > 0 ? (
-              <div className="space-y-2">
+              <Card className="space-y-1">
                 <h2 className="text-lg font-bold">Step-by-Step</h2>
-                <Card>
-                  <VotingRoundsViewer rounds={voteCountingResponse.rounds} />
-                </Card>
-              </div>
+                <VotingRoundsViewer rounds={voteCountingResponse.rounds} />
+              </Card>
             ) : <></>}
           </>
         ) : <></>}
@@ -171,21 +187,31 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
             </ul>
           </Collapsible>
 
-          <Collapsible title={`Voters (${voters.length})`}>
-            <ul className="list-disc list-inside">
-              {voters.map((voter) => (
-                <li key={voter.id} className="text-sm">
-                  {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
-                  {voter.isGuest ? <span className="text-on-surface-variant"> (guest)</span> : <></>}
-                </li>
-              ))}
-            </ul>
-          </Collapsible>
+          {showVoterList ? (
+            <Collapsible title={`Voters (${voters.length})`}>
+              <VoterList voters={voters} />
+            </Collapsible>
+          ) : <></>}
         </Card>
       </div>
     </div>
   );
 };
+
+const VoterList: React.FC<{ voters: ElectionUser[] }> = ({ voters }) => (
+  voters.length === 0
+    ? <p className="text-sm text-on-surface-variant">Nobody has voted yet.</p>
+    : (
+      <ul className="list-disc list-inside" aria-label="Who voted">
+        {voters.map((voter) => (
+          <li key={voter.id} className="text-sm">
+            {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
+            {voter.isGuest ? <span className="text-on-surface-variant"> (guest)</span> : <></>}
+          </li>
+        ))}
+      </ul>
+    )
+)
 
 const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
   <span className={`text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 ${isOpen ? "bg-success-container text-on-success-container" : "bg-surface-container-high text-on-surface"}`}>
@@ -199,95 +225,134 @@ const InviteOnlyBadge: React.FC = () => (
   </span>
 )
 
-const OpenElection: React.FC<{
+/** What happens next while voting is open, and the voter's way in: Vote, or the invite note. */
+const VotingStatus: React.FC<{ election: Election, isAdmin: boolean }> = ({ election, isAdmin }) => (
+  <div className="space-y-3">
+    <p className="text-sm">
+      {election.closesAt != null
+        ? (isAdmin
+          ? `Voting is open until ${formatClosingTime(election.closesAt)}, when the ballots are counted automatically. You can also close it early.`
+          : `Voting is open. Results will appear here when voting closes on ${formatClosingTime(election.closesAt)}.`)
+        : (isAdmin
+          ? "Voting is open. When everyone has voted, close the election to count the ballots and show the results."
+          : "Voting is open. Results will appear here once the organizer closes the election.")}
+    </p>
+    {election.isPrivate ? (
+      <p className="text-sm text-on-surface-variant flex items-center gap-2">
+        <Lock size={16} aria-hidden="true" className="shrink-0" />
+        {isAdmin
+          ? "Only invited people can vote. To vote yourself, send yourself an invite."
+          : "Only invited people can vote, with the link from their invite."}
+      </p>
+    ) : (
+      <Link href={`/vote?electionId=${election.id}`} className="block">
+        <FilledButton className="w-full">Vote</FilledButton>
+      </Link>
+    )}
+    <ResultsNotificationToggle electionId={election.id} />
+  </div>
+)
+
+/** Edit (while open), Duplicate and Close, for the election's administrators. */
+const AdminActions: React.FC<{
   election: Election,
-  isAdmin: boolean,
-  /** Ballots cast so far, from the results' voter list (which includes everyone who voted). */
-  voterCount: number,
-  justCreated: boolean,
+  hasVotes: boolean,
   onCloseElection: () => void,
   isClosing: boolean,
-  closeError: string | null,
-}> = ({ election, isAdmin, voterCount, justCreated, onCloseElection, isClosing, closeError }) => {
+}> = ({ election, hasVotes, onCloseElection, isClosing }) => {
+  const [confirming, setConfirming] = useState(false)
   return (
-    <>
-      {/* Invite-only elections have no public voting link: the invites below are the only way in. */}
-      {isAdmin && !election.isPrivate ? (
-        <Card className="space-y-3">
-          <h2 className="text-lg font-bold">{justCreated ? "Your election is ready" : "Invite voters"}</h2>
-          <p className="text-sm">Share this link with voters. Each person can vote once.</p>
-          <SharePanel election={election} />
-        </Card>
-      ) : <></>}
-
-      {isAdmin && election.isPrivate ? <GuestLinksCard electionId={election.id} isPrivate /> : <></>}
-
-      {isAdmin ? <TurnoutCard count={voterCount} /> : <></>}
-
-      {isAdmin && !election.isPrivate ? <GuestLinksCard electionId={election.id} /> : <></>}
-
-      <Card className="space-y-3">
-        <p className="text-sm">
-          {election.closesAt != null
-            ? (isAdmin
-              ? `Voting is open until ${formatClosingTime(election.closesAt)}, when the ballots are counted automatically. You can also close it early.`
-              : `Voting is open. Results will appear here when voting closes on ${formatClosingTime(election.closesAt)}.`)
-            : (isAdmin
-              ? "Voting is open. When everyone has voted, close the election to count the ballots and show the results."
-              : "Voting is open. Results will appear here once the organizer closes the election.")}
-        </p>
-        {election.isPrivate ? (
-          <p className="text-sm text-on-surface-variant flex items-center gap-2">
-            <Lock size={16} aria-hidden="true" className="shrink-0" />
-            {isAdmin
-              ? "Only invited people can vote. To vote yourself, send yourself an invite."
-              : "Only invited people can vote, with the link from their invite."}
-          </p>
-        ) : (
-          <Link href={`/vote?electionId=${election.id}`}>
-            <TonalButton className="w-full">Vote</TonalButton>
+    <div className="space-y-2 border-t border-outline-variant pt-3">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Administrator actions">
+        {election.isOpen ? (
+          <Link href={`/edit-election?electionId=${election.id}`}>
+            <TextButton className="ring-1 ring-outline gap-2"><Pencil size={16} aria-hidden="true" />{hasVotes
+              ? <><span className="sm:hidden">Edit</span><span className="hidden sm:inline">Change closing time</span></>
+              : "Edit"}</TextButton>
           </Link>
-        )}
-        <ResultsNotificationToggle electionId={election.id} />
-        {isAdmin ? <CloseElectionControl onCloseElection={onCloseElection} isClosing={isClosing} /> : <></>}
-        {closeError ? <ErrorMessage>{closeError}</ErrorMessage> : <></>}
-      </Card>
-    </>
-  )
-}
-
-/** Edit (while open) and Duplicate, for the election's administrators. */
-const AdminActions: React.FC<{ election: Election }> = ({ election }) => {
-  const hasVotes = election.voters.length > 0
-  return (
-    <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label="Administrator actions">
-      {election.isOpen ? (
-        <Link href={`/edit-election?electionId=${election.id}`}>
-          <TextButton className="ring-1 gap-2"><Pencil size={16} aria-hidden="true" />{hasVotes ? "Change closing time" : "Edit"}</TextButton>
+        ) : <></>}
+        <Link href={`/create-election?from=${election.id}`}>
+          <TextButton className="ring-1 ring-outline gap-2"><Copy size={16} aria-hidden="true" />Duplicate</TextButton>
         </Link>
+        {election.isOpen ? (
+          isClosing
+            ? <CircularProgress size={24} />
+            : (
+              <button
+                type="button"
+                onClick={() => setConfirming(true)}
+                disabled={confirming}
+                className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-error ring-1 ring-outline hover:bg-error/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-error disabled:opacity-40 whitespace-nowrap"
+              >
+                <Square size={14} aria-hidden="true" />Close election
+              </button>
+            )
+        ) : <></>}
+      </div>
+      {confirming && !isClosing ? (
+        <div role="group" aria-label="Confirm closing the election" className="rounded-md border border-outline p-3 space-y-2">
+          <p className="text-sm font-medium">Close voting now? No more ballots will be accepted, and this can&apos;t be undone.</p>
+          <div className="flex gap-2 justify-end">
+            <TextButton className="ring-1 ring-outline" onClick={() => setConfirming(false)}>Cancel</TextButton>
+            <FilledButton onClick={() => { setConfirming(false); onCloseElection() }}>Close and count</FilledButton>
+          </div>
+        </div>
       ) : <></>}
-      <Link href={`/create-election?from=${election.id}`}>
-        <TextButton className="ring-1 gap-2"><Copy size={16} aria-hidden="true" />Duplicate</TextButton>
-      </Link>
     </div>
   )
 }
 
-/** How many people have voted so far, for administrators while the election is open. Kept current by polling. */
-const TurnoutCard: React.FC<{ count: number }> = ({ count }) => {
+/**
+ * Everything about who votes, for administrators while the election is open: how many have voted
+ * (kept current by polling), and tabs to share the link, invite people and see who voted.
+ * Invite-only elections have no public link and don't list voters, so they show only invites.
+ */
+const VotersCard: React.FC<{ data: ElectionWinnersResponse, ballots: number }> = ({ data, ballots }) => {
+  const { election, voters } = data
+  const { data: guests } = useGuestVoters(election.id, true)
+  const [tab, setTab] = useState("link")
+
   return (
-    <Card className="space-y-1">
-      <h2 className="text-lg font-bold">Turnout</h2>
-      <p aria-live="polite">
-        <span className="text-3xl font-bold" data-testid="turnout-count">{formatNumber(count)}</span>{" "}
-        <span className="text-sm">{count === 1 ? "person has" : "people have"} voted so far</span>
-      </p>
-      <p className="text-xs text-on-surface-variant">
-        Updates automatically. Results stay hidden until the election closes.
-      </p>
+    <Card className="space-y-3">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-bold">Voters</h2>
+          <p className="text-xs text-on-surface-variant">Updates automatically. Results stay hidden until the election closes.</p>
+        </div>
+        <p aria-live="polite" className="text-right shrink-0">
+          <span className="block text-3xl font-bold leading-none" data-testid="turnout-count">{formatNumber(ballots)}</span>
+          <span className="text-xs text-on-surface-variant">voted so far</span>
+        </p>
+      </div>
+
+      {election.isPrivate ? (
+        <div className="space-y-3 border-t border-outline-variant pt-3">
+          <h3 className="font-medium flex items-center gap-2"><Mail size={18} aria-hidden="true" />Invites</h3>
+          <GuestInvites electionId={election.id} isPrivate />
+        </div>
+      ) : (
+        <Tabs
+          label="Ways to vote"
+          selected={tab}
+          onSelect={setTab}
+          tabs={[
+            { id: "link", label: <><Link2 size={16} aria-hidden="true" className="hidden sm:inline" />Link</>, name: "Link" },
+            { id: "invites", label: <><Mail size={16} aria-hidden="true" className="hidden sm:inline" />Invites{guests?.length ? <Count n={guests.length} /> : <></>}</>, name: "Invites" },
+            { id: "voted", label: <><Users size={16} aria-hidden="true" className="hidden sm:inline" />Voted<Count n={voters.length} /></>, name: "Voted" },
+          ]}
+        >
+          {tab === "link" ? <SharePanel election={election} />
+            : tab === "invites" ? <GuestInvites electionId={election.id} />
+              : <VoterList voters={voters} />}
+        </Tabs>
+      )}
     </Card>
   )
 }
+
+const Count: React.FC<{ n: number }> = ({ n }) => (
+  <span className="rounded-full bg-surface-container-high text-on-surface-variant text-xs px-1.5 min-w-5 text-center">{formatNumber(n)}</span>
+)
 
 const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
   const shareableVotingUrl = useShareableVotingUrl(election)
@@ -307,7 +372,8 @@ const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
   return (
     <div className="flex flex-col sm:flex-row gap-4 items-center">
       <div className="flex-1 w-full space-y-2 min-w-0">
-        <label className="text-sm font-medium text-on-surface-variant" htmlFor="voting-link">Voting link</label>
+        <p className="text-sm text-on-surface-variant">Anyone with this link can sign in and vote once.</p>
+        <label className="sr-only" htmlFor="voting-link">Voting link</label>
         <input
           id="voting-link"
           readOnly
@@ -329,32 +395,6 @@ const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
           className="shrink-0 rounded-md"
         />
       ) : <></>}
-    </div>
-  )
-}
-
-const CloseElectionControl: React.FC<{ onCloseElection: () => void, isClosing: boolean }> = ({ onCloseElection, isClosing }) => {
-  const [confirming, setConfirming] = useState(false)
-
-  if (isClosing) {
-    return <CircularProgress size={24} />
-  }
-
-  if (!confirming) {
-    return (
-      <TextButton className="w-full ring-1" onClick={() => setConfirming(true)}>
-        Close election
-      </TextButton>
-    )
-  }
-
-  return (
-    <div role="group" aria-label="Confirm closing the election" className="rounded-md border border-outline p-3 space-y-2">
-      <p className="text-sm font-medium">Close voting now? No more ballots will be accepted, and this can&apos;t be undone.</p>
-      <div className="flex gap-2 justify-end">
-        <TextButton className="ring-1" onClick={() => setConfirming(false)}>Cancel</TextButton>
-        <TonalButton onClick={onCloseElection}>Close and count</TonalButton>
-      </div>
     </div>
   )
 }
@@ -388,58 +428,53 @@ const VotingRoundsViewer: React.FC<{ rounds: VoteCountingRound[] }> = ({ rounds 
     }
   };
 
+  const votes = (n: number) => `${formatNumber(n)} votes`
+
   return (
-    <div className="p-3 w-full mx-auto flex flex-col items-start">
-      <h2 className="text-xl font-bold">
-        Round {currentRound.roundNumber}
-      </h2>
-      <h3 className="mb-2">
-        Action: {currentRound.action}
-      </h3>
-      <p className="mb-2">Quota: {new Intl.NumberFormat("en-US").format(currentRound.quota)}</p>
-
-      <div className="w-full mb-4">
-        <RoundBarChart rounds={rounds} roundIndex={currentRoundIndex} />
-      </div>
-
-      <div className="mb-4">
-        <h3 className="font-semibold">Winners:</h3>
-        <ul className="list-disc list-inside">
-          {currentRound.winners.map((winner) => (
-            <li key={winner.candidate.id}>
-              {winner.candidate.name} — {new Intl.NumberFormat("en-US").format(winner.votes)} votes
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="mb-4">
-        <h3 className="font-semibold">Candidates:</h3>
-        <ul className="list-disc list-inside">
-          {currentRound.candidates.map((c) => (
-            <li key={c.candidate.id}>
-              {c.candidate.name} — {new Intl.NumberFormat("en-US").format(c.votes)} votes
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <p className="mb-4">Exhausted votes: {currentRound.exhausted}</p>
-
-      <div className="flex justify-between w-full">
-        <TonalButton
-          onClick={goPrev}
-          disabled={currentRoundIndex === 0}
-        >
-          Previous
+    <div className="w-full flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <TonalButton onClick={goPrev} disabled={currentRoundIndex === 0} className="gap-1 px-2 sm:pl-3 sm:pr-4">
+          <ChevronLeft size={18} aria-hidden="true" /><span className="sr-only sm:not-sr-only">Previous</span>
         </TonalButton>
-
-        <TonalButton
-          onClick={goNext}
-          disabled={currentRoundIndex === rounds.length - 1}
-        >
-          Next
+        <h3 className="text-base font-bold text-center whitespace-nowrap" aria-live="polite">
+          Round {currentRound.roundNumber} of {rounds.length}
+        </h3>
+        <TonalButton onClick={goNext} disabled={currentRoundIndex === rounds.length - 1} className="gap-1 px-2 sm:pl-4 sm:pr-3">
+          <span className="sr-only sm:not-sr-only">Next</span><ChevronRight size={18} aria-hidden="true" />
         </TonalButton>
+      </div>
+      <p className="text-sm text-on-surface-variant">
+        Action: {currentRound.action} · Quota: {formatNumber(currentRound.quota)}
+      </p>
+
+      <RoundBarChart rounds={rounds} roundIndex={currentRoundIndex} />
+
+      <div className="border-t border-outline-variant">
+        <Collapsible title={`Round ${currentRound.roundNumber} in numbers`}>
+          <div className="space-y-3 text-sm">
+            <div>
+              <h4 className="font-semibold">Winners</h4>
+              {currentRound.winners.length === 0
+                ? <p className="text-on-surface-variant">None yet</p>
+                : (
+                  <ul className="list-disc list-inside">
+                    {currentRound.winners.map((winner) => (
+                      <li key={winner.candidate.id}>{winner.candidate.name} — {votes(winner.votes)}</li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+            <div>
+              <h4 className="font-semibold">Candidates</h4>
+              <ul className="list-disc list-inside">
+                {currentRound.candidates.map((c) => (
+                  <li key={c.candidate.id}>{c.candidate.name} — {votes(c.votes)}</li>
+                ))}
+              </ul>
+            </div>
+            <p>Exhausted votes: {formatNumber(currentRound.exhausted)}</p>
+          </div>
+        </Collapsible>
       </div>
     </div>
   );

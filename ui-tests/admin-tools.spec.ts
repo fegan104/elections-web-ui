@@ -134,7 +134,8 @@ test.describe("Duplicating an election", () => {
     await page.goto("/view-results?electionId=e1");
     await expect(page.getByRole("heading", { name: "Board election" })).toBeVisible();
     await expect(page.getByRole("group", { name: "Administrator actions" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Turnout" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Voters" })).toHaveCount(0);
+    await expect(page.getByTestId("turnout-count")).toHaveCount(0);
   });
 });
 
@@ -235,15 +236,15 @@ test.describe("Turnout and scheduled close", () => {
     api.json("GET", "elections/results", mine({ voters: ["u1"] }));
     await signIn();
     await page.goto("/view-results?electionId=e1");
-    await expect(page.getByRole("heading", { name: "Turnout" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Voters" })).toBeVisible();
     await expect(page.getByTestId("turnout-count")).toHaveText("1");
-    await expect(page.getByText("person has voted so far")).toBeVisible();
+    await expect(page.getByText("voted so far")).toBeVisible();
     await expect(page.getByText("Results stay hidden until the election closes.")).toBeVisible();
 
     api.json("GET", "elections/results", { ...mine({ voters: ["u1", "u2", "u3"] }), voters: [{ id: "u1", name: "Pat" }, { id: "u2", name: "Sam" }, { id: "u3", name: "" }] });
     await page.clock.fastForward(16_000);
     await expect(page.getByTestId("turnout-count")).toHaveText("3");
-    await expect(page.getByText("people have voted so far")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Voted" })).toContainText("3");
   });
 
   test("a scheduled election shows when it closes, then shows the results once it has", async ({ page, api }) => {

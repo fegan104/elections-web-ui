@@ -168,7 +168,8 @@ test.describe("Create election", () => {
     });
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
     await expect(page).toHaveURL(/\/view-results\?electionId=new-1&created=1$/);
-    await expect(page.getByRole("heading", { name: "Your election is ready" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Your election is ready" })).toBeVisible();
+    await expect(page.getByLabel("Voting link", { exact: true })).toBeVisible();
   });
 
   test("an error from the API is shown", async ({ page, api, signIn }) => {
