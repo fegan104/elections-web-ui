@@ -167,7 +167,7 @@ const ElectionList: React.FC<{ elections: Election[] }> = ({ elections }) => {
 
             <div className="flex flex-wrap justify-end items-center gap-2">
 
-              <Link href={`/vote?electionId=${election.id}`} className={`${!election.isOpen ? "hidden" : ""}`}>
+              <Link href={`/vote?electionId=${election.id}`} className={`${!election.isOpen || election.isPrivate ? "hidden" : ""}`}>
                 <TextButton className="ring-primary ring-1"> {"Vote"} </TextButton>
               </Link>
 
@@ -189,7 +189,7 @@ const ElectionStatus: React.FC<{ election: Election }> = ({ election }) => {
       <h2 className="text-lg font-bold underline">{election.name}</h2>
       <div>
         <span className="text-base font-bold">Status: </span>
-        <span className="text-base">{election.isOpen ? "Open" : "Closed"}</span>
+        <span className="text-base">{election.isOpen ? "Open" : "Closed"}{election.isPrivate ? " · Invite only" : ""}</span>
       </div>
       {election.isOpen && election.closesAt != null ? (
         <div className="text-sm">Closes {formatClosingTime(election.closesAt)}</div>

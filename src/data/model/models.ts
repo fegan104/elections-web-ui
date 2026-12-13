@@ -15,6 +15,8 @@ export interface Election {
   createdAt?: number;
   /** When the election closes itself, in milliseconds since the epoch. Null if it's closed by hand. */
   closesAt?: number | null;
+  /** Invite-only: only guest links (invites) can vote, never signed-in accounts. */
+  isPrivate?: boolean;
 }
 
 export interface ElectionCandidate {

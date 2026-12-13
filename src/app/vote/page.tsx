@@ -148,6 +148,18 @@ function VoteScreen() {
     )
   }
 
+  // Invite-only elections take ballots only through guest links, so there's no ballot to show
+  // without one, even to signed-in visitors and the organizer.
+  if ((election.isPrivate && !guestCode) || errorCode === "invite_only") {
+    return (
+      <VoteMessage
+        title="This election is invite only"
+        detail="Only invited people can vote, each with their own link. Open the link from your invite, or ask the organizer for one."
+        electionId={election.id}
+      />
+    )
+  }
+
   if (guestQuery.isLoading) {
     return (<CircularProgress />)
   }

@@ -56,7 +56,11 @@ export function parsePastedGuests(text: string): { guests: PendingGuest[], skipp
  * Lets an election's administrator invite people without an account: build a list of guests, then
  * send it in one go. Lists every link with who has voted.
  */
-export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
+export function GuestLinksCard({ electionId, isPrivate = false }: {
+  electionId: ElectionId,
+  /** Invite-only elections: these links are the only way to vote. */
+  isPrivate?: boolean,
+}) {
   const { data: guests, isPending, error } = useGuestVoters(electionId, true)
   const deleteMutation = useDeleteGuestVoter()
   const emailMutation = useSendGuestEmail()
@@ -80,9 +84,11 @@ export function GuestLinksCard({ electionId }: { electionId: ElectionId }) {
   return (
     <Card className="space-y-4">
       <header className="space-y-1">
-        <h2 className="text-lg font-bold">Guest links</h2>
+        <h2 className="text-lg font-bold">{isPrivate ? "Invites" : "Guest links"}</h2>
         <p className="text-sm">
-          Let people vote without an account. Each link is for one person and works once. Their name appears in the list of voters.
+          {isPrivate
+            ? "This election is invite only: these links are the only way to vote. Each link is for one person and works once, and their name appears in the list of voters. To vote yourself, invite yourself too."
+            : "Let people vote without an account. Each link is for one person and works once. Their name appears in the list of voters."}
         </p>
       </header>
 
