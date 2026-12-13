@@ -64,6 +64,7 @@ test.describe("Creating with descriptions and a closing time", () => {
       numWinners: 1,
       closesAt,
       isPrivate: false,
+      showVoters: true,
     });
   });
 
@@ -88,53 +89,35 @@ test.describe("Creating with descriptions and a closing time", () => {
   });
 });
 
-test.describe("Duplicating an election", () => {
-  test("Duplicate starts a new election from a copy, without the old closing time", async ({ page, api, signIn }) => {
-    const source = makeElection({
-      administrators: [CURRENT_USER.id], isOpen: false, numWinners: 2, closesAt: Date.now() - HOUR,
-      candidates: [{ ...ALICE, description: "Treasurer" }, BOB, CARMEN, DMITRI],
-    });
-    api.json("GET", "elections/results", closedResults({ ...source }));
-    api.json("GET", "elections/e1", source);
-    api.json("POST", "elections/create", makeElection({ id: "new-2", administrators: [CURRENT_USER.id] }));
-    api.json("GET", "elections/results", mine({ id: "new-2" }));
+test.describe("Administrator actions", () => {
+  test("there's no Duplicate option, and a closed election has no admin actions", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/results", closedResults({ administrators: [CURRENT_USER.id] }));
     await signIn();
-    // The results mock above is replaced by the new election's, so open the closed one first.
-    api.json("GET", "elections/results", closedResults({ ...source }));
     await page.goto("/view-results?electionId=e1");
-    await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
-    await page.getByRole("link", { name: "Duplicate" }).click();
-
-    await expect(page).toHaveURL(/\/create-election\?from=e1$/);
-    await expect(page.getByPlaceholder("Election Name")).toHaveValue("Board election (copy)");
-    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob", "Carmen", "Dmitri"]);
-    await expect(page.getByLabel("Description for Alice")).toHaveValue("Treasurer");
-    await expect(page.getByLabel("Seats to fill")).toHaveValue("2");
-    await expect(closeSwitch(page)).toHaveAttribute("aria-checked", "false");
-
-    api.json("GET", "elections/results", mine({ id: "new-2" }));
-    await save(page).click();
-    await expect.poll(() => api.calls("POST", "elections/create").length).toBe(1);
-    const body = api.calls("POST", "elections/create")[0].postDataJSON();
-    expect(body.name).toBe("Board election (copy)");
-    // A copy is a new election: none of the old candidate ids go along.
-    expect(body.candidates).toEqual([
-      { name: "Alice", description: "Treasurer" },
-      { name: "Bob", description: null },
-      { name: "Carmen", description: null },
-      { name: "Dmitri", description: null },
-    ]);
-    expect(body.closesAt).toBeNull();
-    await expect(page).toHaveURL(/\/view-results\?electionId=new-2&created=1$/);
+    await expect(page.getByRole("list", { name: "Winners" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Duplicate" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Administrator actions" })).toHaveCount(0);
   });
 
-  test("voters don't see Edit or Duplicate", async ({ page, api, signIn }) => {
+  test("an open election's administrator gets Edit and Close, not Duplicate", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/results", mine());
+    api.json("GET", "elections/guest-voters", []);
+    await signIn();
+    await page.goto("/view-results?electionId=e1");
+    const actions = page.getByRole("group", { name: "Administrator actions" });
+    await expect(actions.getByRole("button", { name: "Close election" })).toBeVisible();
+    await expect(actions.getByRole("link")).toHaveCount(1);
+    await expect(page.getByText("Duplicate")).toHaveCount(0);
+  });
+
+  test("voters don't see admin actions", async ({ page, api, signIn }) => {
     api.json("GET", "elections/results", openResults());
     await signIn();
     await page.goto("/view-results?electionId=e1");
     await expect(page.getByRole("heading", { name: "Board election" })).toBeVisible();
     await expect(page.getByRole("group", { name: "Administrator actions" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Turnout" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Voters" })).toHaveCount(0);
+    await expect(page.getByTestId("turnout-count")).toHaveCount(0);
   });
 });
 
@@ -174,6 +157,7 @@ test.describe("Editing an election", () => {
       numWinners: 2,
       closesAt: null,
       isPrivate: false,
+      showVoters: true,
     });
     await expect(page).toHaveURL(/\/view-results\?electionId=e1$/);
   });
@@ -187,7 +171,7 @@ test.describe("Editing an election", () => {
     await page.goto("/view-results?electionId=e1");
     await page.getByRole("link", { name: "Change closing time" }).click();
 
-    await expect(page.getByText("People have already voted, so only the closing time can change.")).toBeVisible();
+    await expect(page.getByText("People have already voted, so only the closing time can change, and voters' names can be hidden.")).toBeVisible();
     await expect(page.getByPlaceholder("Election Name")).toBeDisabled();
     await expect(page.getByLabel("Candidate 1 name")).toBeDisabled();
     await expect(page.getByLabel("Seats to fill")).toBeDisabled();
@@ -235,15 +219,15 @@ test.describe("Turnout and scheduled close", () => {
     api.json("GET", "elections/results", mine({ voters: ["u1"] }));
     await signIn();
     await page.goto("/view-results?electionId=e1");
-    await expect(page.getByRole("heading", { name: "Turnout" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Voters" })).toBeVisible();
     await expect(page.getByTestId("turnout-count")).toHaveText("1");
-    await expect(page.getByText("person has voted so far")).toBeVisible();
+    await expect(page.getByText("voted so far")).toBeVisible();
     await expect(page.getByText("Results stay hidden until the election closes.")).toBeVisible();
 
     api.json("GET", "elections/results", { ...mine({ voters: ["u1", "u2", "u3"] }), voters: [{ id: "u1", name: "Pat" }, { id: "u2", name: "Sam" }, { id: "u3", name: "" }] });
     await page.clock.fastForward(16_000);
     await expect(page.getByTestId("turnout-count")).toHaveText("3");
-    await expect(page.getByText("people have voted so far")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Voted" })).toContainText("3");
   });
 
   test("a scheduled election shows when it closes, then shows the results once it has", async ({ page, api }) => {

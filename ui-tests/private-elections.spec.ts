@@ -34,27 +34,26 @@ test.describe("Creating an invite-only election", () => {
       numWinners: 1,
       closesAt: null,
       isPrivate: true,
+      showVoters: true,
     });
 
     // No public link or QR code to share: the invites are the way in.
     await expect(page).toHaveURL(/\/view-results\?electionId=new-1&created=1$/);
     await expect(page.getByText("Invite only", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Invites" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Invites" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Link" })).toHaveCount(0);
     await expect(page.getByLabel("Voting link")).toHaveCount(0);
     await expect(page.getByRole("img", { name: "QR code for the voting link" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Vote", exact: true })).toHaveCount(0);
     await expect(page.getByText("To vote yourself, send yourself an invite.")).toBeVisible();
   });
 
-  test("duplicating and editing keep the setting", async ({ page, api, signIn }) => {
+  test("editing keeps the setting", async ({ page, api, signIn }) => {
     api.json("GET", "elections/e1", makeElection({ administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("POST", "elections/edit", makeElection({ administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("GET", "elections/results", openResults({ administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("GET", "elections/guest-voters", []);
     await signIn();
-
-    await page.goto("/create-election?from=e1");
-    await expect(inviteOnlySwitch(page)).toHaveAttribute("aria-checked", "true");
 
     await page.goto("/edit-election?electionId=e1");
     await expect(inviteOnlySwitch(page)).toHaveAttribute("aria-checked", "true");

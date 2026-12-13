@@ -1,7 +1,6 @@
 "use client"
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { ClipboardPaste, Check, Link2, Mail, Plus, Send, Trash2, X } from "lucide-react";
-import { Card } from "@/components/Card";
 import { FilledButton, TextButton, TonalButton } from "@/components/Buttons";
 import CircularProgress from "@/components/CircularProgress";
 import { ElectionId, GuestInvitee, GuestVoter } from "@/data/model/models";
@@ -54,9 +53,9 @@ export function parsePastedGuests(text: string): { guests: PendingGuest[], skipp
 
 /**
  * Lets an election's administrator invite people without an account: build a list of guests, then
- * send it in one go. Lists every link with who has voted.
+ * send it in one go. Lists every invite with who has voted. Sits in the results page's Voters card.
  */
-export function GuestLinksCard({ electionId, isPrivate = false }: {
+export function GuestInvites({ electionId, isPrivate = false }: {
   electionId: ElectionId,
   /** Invite-only elections: these links are the only way to vote. */
   isPrivate?: boolean,
@@ -82,29 +81,25 @@ export function GuestLinksCard({ electionId, isPrivate = false }: {
   const voted = guests?.filter(g => g.hasVoted).length ?? 0
 
   return (
-    <Card className="space-y-4">
-      <header className="space-y-1">
-        <h2 className="text-lg font-bold">{isPrivate ? "Invites" : "Guest links"}</h2>
-        <p className="text-sm">
-          {isPrivate
-            ? "This election is invite only: these links are the only way to vote. Each link is for one person and works once, and their name appears in the list of voters. To vote yourself, invite yourself too."
-            : "Let people vote without an account. Each link is for one person and works once. Their name appears in the list of voters."}
-        </p>
-      </header>
+    <div className="space-y-4">
+      <p className="text-sm text-on-surface-variant">
+        {isPrivate
+          ? "Each invite is a link for one person that works once. Add a name, and an email address to send it to."
+          : "Invite people who don't have an account. Each invite is a link for one person that works once. Add a name, and an email address to send it to."}
+      </p>
 
       <InviteGuests
         electionId={electionId}
         existingEmails={(guests ?? []).map(g => g.email).filter((e): e is string => !!e)}
       />
 
-
       {isPending ? <CircularProgress size={24} /> : <></>}
-      {error ? <p role="alert" className="text-sm text-error">Guest links couldn&apos;t be loaded. {error.message}</p> : <></>}
+      {error ? <p role="alert" className="text-sm text-error">Invites couldn&apos;t be loaded. {error.message}</p> : <></>}
 
       {guests && guests.length > 0 ? (
         <div className="space-y-2">
-          <p className="text-sm text-on-surface-variant">{voted} of {guests.length} guests have voted</p>
-          <ul aria-label="Guest links" className="divide-y divide-outline-variant rounded-lg border border-outline-variant">
+          <p className="text-sm text-on-surface-variant">{voted} of {guests.length} invited {guests.length === 1 ? "person has" : "people have"} voted</p>
+          <ul aria-label="Invites" className="divide-y divide-outline-variant rounded-lg border border-outline-variant">
             {guests.map(guest => (
               <li key={guest.id} className="flex items-center gap-2 px-3 py-1">
                 <span className="flex-1 min-w-0 break-words text-sm">
@@ -145,7 +140,7 @@ export function GuestLinksCard({ electionId, isPrivate = false }: {
           ) : <></>}
         </div>
       ) : <></>}
-    </Card>
+    </div>
   )
 }
 
@@ -221,8 +216,7 @@ function InviteGuests({ electionId, existingEmails }: { electionId: ElectionId, 
   }
 
   return (
-    <section aria-labelledby={`${nameId}-heading`} className="space-y-3 min-w-0">
-      <h3 id={`${nameId}-heading`} className="font-medium">Invite guests</h3>
+    <section aria-label="Invite people" className="space-y-3 min-w-0">
       <form onSubmit={addToBatch} noValidate aria-label="Add a guest" className="flex flex-col sm:flex-row sm:items-start gap-2">
         <div className="flex flex-col gap-1 flex-1 min-w-0">
           <label htmlFor={nameId} className="text-sm font-medium text-on-surface-variant">Name</label>

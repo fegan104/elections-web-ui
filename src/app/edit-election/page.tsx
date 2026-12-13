@@ -55,11 +55,11 @@ function EditElectionScreen() {
   return (
     <ElectionForm
       key={election.id}
-      initial={electionFormFrom(election, { keepIds: true })}
+      initial={electionFormFrom(election)}
       detailsLocked={hasVotes}
       notice={hasVotes ? (
         <p className="rounded-md bg-secondary-container text-on-secondary-container px-3 py-2 text-sm">
-          People have already voted, so only the closing time can change.
+          People have already voted, so only the closing time can change, and voters&apos; names can be hidden.
         </p>
       ) : <></>}
       submitLabel="Save changes"

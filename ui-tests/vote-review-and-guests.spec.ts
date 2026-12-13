@@ -90,7 +90,7 @@ test.describe("Guest voting links", () => {
   });
 });
 
-test.describe("Managing guest links", () => {
+test.describe("Managing invites", () => {
   const ADMIN_ELECTION = { administrators: [CURRENT_USER.id] };
   const guest = (id: string, label: string, hasVoted = false) => ({ id, electionId: "e1", code: `code-${id}`, label, hasVoted });
 
@@ -112,10 +112,11 @@ test.describe("Managing guest links", () => {
     await signIn();
     await page.goto("/view-results?electionId=e1");
 
-    const card = page.locator("div", { has: page.getByRole("heading", { name: "Guest links" }) }).last();
-    await expect(card.getByText("1 of 1 guests have voted")).toBeVisible();
+    await page.getByRole("tab", { name: "Invites" }).click();
+    const card = page.getByRole("tabpanel");
+    await expect(card.getByText("1 of 1 invited person has voted")).toBeVisible();
     const name = card.getByLabel("Name", { exact: true });
-    const rows = card.getByRole("list", { name: "Guest links" }).locator("li");
+    const rows = card.getByRole("list", { name: "Invites" }).locator("li");
     const origin = new URL(page.url()).origin;
 
     // A guest needs a name or an email.
@@ -173,11 +174,12 @@ test.describe("Managing guest links", () => {
     await signIn();
     await page.goto("/view-results?electionId=e1");
 
-    const card = page.locator("div", { has: page.getByRole("heading", { name: "Guest links" }) }).last();
+    await page.getByRole("tab", { name: "Invites" }).click();
+    const card = page.getByRole("tabpanel");
     const name = card.getByLabel("Name", { exact: true });
     const email = card.getByLabel("Email (optional)");
     const batch = card.getByRole("list", { name: "Guests to invite" }).locator("li");
-    const rows = card.getByRole("list", { name: "Guest links" }).locator("li");
+    const rows = card.getByRole("list", { name: "Invites" }).locator("li");
     await expect(card.getByRole("button", { name: "Send invites" })).toBeDisabled();
 
     // A bad address is caught.
@@ -249,7 +251,8 @@ test.describe("Managing guest links", () => {
     api.json("POST", "elections/guest-voters", { error: "email_not_configured", message: "Sending email isn't set up on this server yet." }, 503);
     await signIn();
     await page.goto("/view-results?electionId=e1");
-    const card = page.locator("div", { has: page.getByRole("heading", { name: "Guest links" }) }).last();
+    await page.getByRole("tab", { name: "Invites" }).click();
+    const card = page.getByRole("tabpanel");
     await card.getByLabel("Email (optional)").fill("ada@example.com");
     await card.getByRole("button", { name: "Add", exact: true }).click();
     await card.getByRole("button", { name: "Send 1 invite" }).click();
@@ -263,7 +266,7 @@ test.describe("Managing guest links", () => {
     await signIn();
     await page.goto("/view-results?electionId=e1");
     await expect(page.getByRole("button", { name: "Vote" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Guest links" })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Invites" })).toHaveCount(0);
     expect(api.calls("GET", "elections/guest-voters")).toHaveLength(0);
   });
 

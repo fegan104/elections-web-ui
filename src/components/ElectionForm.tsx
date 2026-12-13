@@ -29,26 +29,25 @@ export interface ElectionFormValues {
   closesAt: string
   /** Invite-only: only people with a guest link can vote. */
   isPrivate: boolean
+  /** Whether the results list who voted. */
+  showVoters: boolean
 }
 
 let nextKey = 0
 const newKey = () => `candidate-${nextKey++}`
 
 export function emptyElectionForm(): ElectionFormValues {
-  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", isPrivate: false }
+  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", isPrivate: false, showVoters: true }
 }
 
-/**
- * The form's starting values for an existing election: for editing it (`keepIds`), or as the
- * starting point for a new one (duplicating), which never copies the old closing time.
- */
-export function electionFormFrom(election: Election, { keepIds }: { keepIds: boolean }): ElectionFormValues {
-  const closesAt = keepIds ? election.closesAt ?? null : null
+/** The form's starting values for editing an existing election. */
+export function electionFormFrom(election: Election): ElectionFormValues {
+  const closesAt = election.closesAt ?? null
   return {
-    name: keepIds ? election.name : `${election.name} (copy)`,
+    name: election.name,
     candidates: election.candidates.map((candidate) => ({
       key: newKey(),
-      id: keepIds ? candidate.id : undefined,
+      id: candidate.id,
       name: candidate.name,
       description: candidate.description ?? "",
     })),
@@ -56,6 +55,7 @@ export function electionFormFrom(election: Election, { keepIds }: { keepIds: boo
     closesAutomatically: closesAt != null,
     closesAt: closesAt != null ? toDateTimeLocal(closesAt) : "",
     isPrivate: election.isPrivate ?? false,
+    showVoters: election.showVoters ?? true,
   }
 }
 
@@ -100,8 +100,18 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
       numWinners: Number(values.seats),
       closesAt: closingTime,
       isPrivate: values.isPrivate,
+      showVoters: values.showVoters,
     })
   }
+
+  // Once people have voted, names can still be hidden but not shown: they may have voted expecting privacy.
+  const showVotersInput = (
+    <ShowVotersInput
+      enabled={values.showVoters}
+      canTurnOn={!detailsLocked || initial.showVoters}
+      onToggle={(showVoters) => update({ showVoters })}
+    />
+  )
 
   const closingTimeInput = (
     <ClosingTimeInput
@@ -145,6 +155,8 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
 
             <InviteOnlyInput enabled={values.isPrivate} onToggle={(isPrivate) => update({ isPrivate })} />
           </fieldset>
+
+          {showVotersInput}
 
           {detailsLocked ? <></> : closingTimeInput}
 
@@ -312,15 +324,17 @@ const Switch: React.FC<{
   describedBy?: string,
   checked: boolean,
   onToggle: (checked: boolean) => void,
-}> = ({ id, describedBy, checked, onToggle }) => (
+  disabled?: boolean,
+}> = ({ id, describedBy, checked, onToggle, disabled = false }) => (
   <button
     id={id}
     type="button"
     role="switch"
     aria-checked={checked}
     aria-describedby={describedBy}
+    disabled={disabled}
     onClick={() => onToggle(!checked)}
-    className={`relative inline-flex h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${checked ? "bg-primary border-primary" : "bg-surface-container-highest border-outline"}`}
+    className={`relative inline-flex disabled:cursor-not-allowed h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${checked ? "bg-primary border-primary" : "bg-surface-container-highest border-outline"}`}
   >
     <span
       aria-hidden="true"
@@ -347,6 +361,34 @@ const InviteOnlyInput: React.FC<{
         {enabled
           ? "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite."
           : "Off: anyone with the voting link can sign in and vote. You can also invite people without accounts."}
+      </p>
+    </div>
+  )
+}
+
+/** Whether the results name who voted, or only say how many. */
+const ShowVotersInput: React.FC<{
+  enabled: boolean,
+  /** False once people have voted with names hidden: they can't be revealed after the fact. */
+  canTurnOn: boolean,
+  onToggle: (enabled: boolean) => void,
+}> = ({ enabled, canTurnOn, onToggle }) => {
+  const id = useId()
+  const locked = !enabled && !canTurnOn
+  return (
+    <div className={`flex flex-col gap-2 ${locked ? "opacity-60" : ""}`}>
+      <div className="flex items-center justify-between gap-4">
+        <label htmlFor={`${id}-switch`} className="text-sm font-medium text-on-surface-variant">
+          Show who voted
+        </label>
+        <Switch id={`${id}-switch`} describedBy={`${id}-hint`} checked={enabled} onToggle={onToggle} disabled={locked} />
+      </div>
+      <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
+        {locked
+          ? "People have voted with their names hidden, so they stay hidden."
+          : enabled
+            ? "The results list the names of everyone who voted (never how they voted)."
+            : "The results only say how many people voted. You still see which of your invites were used."}
       </p>
     </div>
   )
