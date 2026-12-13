@@ -24,6 +24,8 @@ export interface CreateElectionRequest {
   numWinners: number;
   /** When the election closes itself (ms since the epoch), or null to close it by hand. */
   closesAt: number | null;
+  /** Invite-only: only people with a guest link can vote. */
+  isPrivate: boolean;
 }
 
 /** An open election's full new state. Only `closesAt` can change once someone has voted. */

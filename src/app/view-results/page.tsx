@@ -14,7 +14,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
-import { ChevronDown, Clock, Copy, Pencil } from "lucide-react";
+import { ChevronDown, Clock, Copy, Lock, Pencil } from "lucide-react";
 import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
 import { GuestLinksCard } from "@/components/GuestLinksCard";
 
@@ -107,6 +107,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
         <Card className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold flex-1">{election.name}</h1>
+            {election.isPrivate ? <InviteOnlyBadge /> : <></>}
             <StatusBadge isOpen={election.isOpen} />
           </div>
           <p className="text-sm text-on-surface-variant">
@@ -192,6 +193,12 @@ const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
   </span>
 )
 
+const InviteOnlyBadge: React.FC = () => (
+  <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 bg-secondary-container text-on-secondary-container">
+    <Lock size={12} aria-hidden="true" />Invite only
+  </span>
+)
+
 const OpenElection: React.FC<{
   election: Election,
   isAdmin: boolean,
@@ -204,7 +211,8 @@ const OpenElection: React.FC<{
 }> = ({ election, isAdmin, voterCount, justCreated, onCloseElection, isClosing, closeError }) => {
   return (
     <>
-      {isAdmin ? (
+      {/* Invite-only elections have no public voting link: the invites below are the only way in. */}
+      {isAdmin && !election.isPrivate ? (
         <Card className="space-y-3">
           <h2 className="text-lg font-bold">{justCreated ? "Your election is ready" : "Invite voters"}</h2>
           <p className="text-sm">Share this link with voters. Each person can vote once.</p>
@@ -212,9 +220,11 @@ const OpenElection: React.FC<{
         </Card>
       ) : <></>}
 
+      {isAdmin && election.isPrivate ? <GuestLinksCard electionId={election.id} isPrivate /> : <></>}
+
       {isAdmin ? <TurnoutCard count={voterCount} /> : <></>}
 
-      {isAdmin ? <GuestLinksCard electionId={election.id} /> : <></>}
+      {isAdmin && !election.isPrivate ? <GuestLinksCard electionId={election.id} /> : <></>}
 
       <Card className="space-y-3">
         <p className="text-sm">
@@ -226,9 +236,18 @@ const OpenElection: React.FC<{
               ? "Voting is open. When everyone has voted, close the election to count the ballots and show the results."
               : "Voting is open. Results will appear here once the organizer closes the election.")}
         </p>
-        <Link href={`/vote?electionId=${election.id}`}>
-          <TonalButton className="w-full">Vote</TonalButton>
-        </Link>
+        {election.isPrivate ? (
+          <p className="text-sm text-on-surface-variant flex items-center gap-2">
+            <Lock size={16} aria-hidden="true" className="shrink-0" />
+            {isAdmin
+              ? "Only invited people can vote. To vote yourself, send yourself an invite."
+              : "Only invited people can vote, with the link from their invite."}
+          </p>
+        ) : (
+          <Link href={`/vote?electionId=${election.id}`}>
+            <TonalButton className="w-full">Vote</TonalButton>
+          </Link>
+        )}
         <ResultsNotificationToggle electionId={election.id} />
         {isAdmin ? <CloseElectionControl onCloseElection={onCloseElection} isClosing={isClosing} /> : <></>}
         {closeError ? <ErrorMessage>{closeError}</ErrorMessage> : <></>}

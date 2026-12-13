@@ -27,13 +27,15 @@ export interface ElectionFormValues {
   closesAutomatically: boolean
   /** A `datetime-local` value. */
   closesAt: string
+  /** Invite-only: only people with a guest link can vote. */
+  isPrivate: boolean
 }
 
 let nextKey = 0
 const newKey = () => `candidate-${nextKey++}`
 
 export function emptyElectionForm(): ElectionFormValues {
-  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "" }
+  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", isPrivate: false }
 }
 
 /**
@@ -53,12 +55,13 @@ export function electionFormFrom(election: Election, { keepIds }: { keepIds: boo
     seats: String(election.numWinners),
     closesAutomatically: closesAt != null,
     closesAt: closesAt != null ? toDateTimeLocal(closesAt) : "",
+    isPrivate: election.isPrivate ?? false,
   }
 }
 
 /**
- * The create and edit election form: name, candidates with optional descriptions, seats, and an
- * optional closing time. With `detailsLocked` (people have voted) only the closing time can change.
+ * The create and edit election form: name, candidates with optional descriptions, seats, invite
+ * only, and an optional closing time. With `detailsLocked` (people have voted) only the closing time can change.
  */
 export function ElectionForm({ initial, detailsLocked = false, notice, submitLabel, isPending, error, onSubmit }: {
   initial: ElectionFormValues
@@ -96,6 +99,7 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
       })),
       numWinners: Number(values.seats),
       closesAt: closingTime,
+      isPrivate: values.isPrivate,
     })
   }
 
@@ -138,6 +142,8 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
             />
 
             <SeatsInput value={values.seats} onChange={(seats) => update({ seats })} error={seatsError} />
+
+            <InviteOnlyInput enabled={values.isPrivate} onToggle={(isPrivate) => update({ isPrivate })} />
           </fieldset>
 
           {detailsLocked ? <></> : closingTimeInput}
@@ -300,6 +306,52 @@ const SeatsInput: React.FC<{
   )
 }
 
+/** A Material 3 switch. Label it with a `<label htmlFor={id}>`. */
+const Switch: React.FC<{
+  id: string,
+  describedBy?: string,
+  checked: boolean,
+  onToggle: (checked: boolean) => void,
+}> = ({ id, describedBy, checked, onToggle }) => (
+  <button
+    id={id}
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-describedby={describedBy}
+    onClick={() => onToggle(!checked)}
+    className={`relative inline-flex h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${checked ? "bg-primary border-primary" : "bg-surface-container-highest border-outline"}`}
+  >
+    <span
+      aria-hidden="true"
+      className={`inline-block rounded-full transition-all ${checked ? "size-6 translate-x-[22px] bg-on-primary" : "size-4 translate-x-[6px] bg-outline"}`}
+    />
+  </button>
+)
+
+/** Whether only invited people (guest links) can vote. Locked with the other details once someone votes. */
+const InviteOnlyInput: React.FC<{
+  enabled: boolean,
+  onToggle: (enabled: boolean) => void,
+}> = ({ enabled, onToggle }) => {
+  const id = useId()
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-4">
+        <label htmlFor={`${id}-switch`} className="text-sm font-medium text-on-surface-variant">
+          Invite only
+        </label>
+        <Switch id={`${id}-switch`} describedBy={`${id}-hint`} checked={enabled} onToggle={onToggle} />
+      </div>
+      <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
+        {enabled
+          ? "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite."
+          : "Off: anyone with the voting link can sign in and vote. You can also invite people without accounts."}
+      </p>
+    </div>
+  )
+}
+
 /** A Material 3 switch to turn the closing time on, and the date and time picker it reveals. */
 const ClosingTimeInput: React.FC<{
   enabled: boolean,
@@ -315,19 +367,7 @@ const ClosingTimeInput: React.FC<{
         <label id={`${id}-label`} htmlFor={`${id}-switch`} className="text-sm font-medium text-on-surface-variant">
           Close automatically
         </label>
-        <button
-          id={`${id}-switch`}
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          onClick={() => onToggle(!enabled)}
-          className={`relative inline-flex h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${enabled ? "bg-primary border-primary" : "bg-surface-container-highest border-outline"}`}
-        >
-          <span
-            aria-hidden="true"
-            className={`inline-block rounded-full transition-all ${enabled ? "size-6 translate-x-[22px] bg-on-primary" : "size-4 translate-x-[6px] bg-outline"}`}
-          />
-        </button>
+        <Switch id={`${id}-switch`} checked={enabled} onToggle={onToggle} />
       </div>
       {enabled ? (
         <div className="flex flex-col gap-1">

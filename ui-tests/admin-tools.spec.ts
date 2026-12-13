@@ -63,6 +63,7 @@ test.describe("Creating with descriptions and a closing time", () => {
       candidates: [{ name: "Alice", description: "Treasurer since 2024" }, { name: "Bob", description: null }],
       numWinners: 1,
       closesAt,
+      isPrivate: false,
     });
   });
 
@@ -172,6 +173,7 @@ test.describe("Editing an election", () => {
       ],
       numWinners: 2,
       closesAt: null,
+      isPrivate: false,
     });
     await expect(page).toHaveURL(/\/view-results\?electionId=e1$/);
   });

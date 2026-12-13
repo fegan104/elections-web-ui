@@ -164,6 +164,7 @@ test.describe("Create election", () => {
       candidates: [{ name: "Alice", description: null }, { name: "Bob", description: null }, { name: "Carmen", description: null }],
       numWinners: 2,
       closesAt: null,
+      isPrivate: false,
     });
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
     await expect(page).toHaveURL(/\/view-results\?electionId=new-1&created=1$/);
