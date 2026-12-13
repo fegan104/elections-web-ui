@@ -17,6 +17,8 @@ export interface Election {
   closesAt?: number | null;
   /** Invite-only: only guest links (invites) can vote, never signed-in accounts. */
   isPrivate?: boolean;
+  /** Whether the results list who voted, or only how many. Missing from older API versions (shown). */
+  showVoters?: boolean;
 }
 
 export interface ElectionCandidate {
@@ -83,9 +85,9 @@ export interface VoteCountingResponse {
 
 export interface ElectionWinnersResponse {
   election: Election
-  /** Who voted. Always empty for an invite-only election, whose voters stay private. */
+  /** Who voted. Always empty when the election hides its voters (`showVoters` false). */
   voters: ElectionUser[],
-  /** How many voted, invite-only elections included. Missing from older API versions. */
+  /** How many voted, whether or not the election shows who. Missing from older API versions. */
   voterCount?: number,
   voteCountingResponse: VoteCountingResponse | null
 }

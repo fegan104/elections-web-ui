@@ -35,8 +35,8 @@ test.describe("Results page layout", () => {
     await expect(page.getByRole("group", { name: "Administrator actions" }).getByRole("button", { name: "Close election" })).toBeVisible();
   });
 
-  test("an invite-only election shows only invites, never a voter list, and counts ballots from voterCount", async ({ page, api, signIn }) => {
-    const results = { ...openResults({ ...ADMIN, voters: ["g1"], isPrivate: true }), voters: [], voterCount: 1 };
+  test("an invite-only election that hides voters shows only invites, never a voter list, and counts from voterCount", async ({ page, api, signIn }) => {
+    const results = { ...openResults({ ...ADMIN, voters: ["g1"], isPrivate: true, showVoters: false }), voters: [], voterCount: 1 };
     api.json("GET", "elections/results", results);
     api.json("GET", "elections/guest-voters", [guest("g1", "Grace", true)]);
     await signIn();
@@ -44,6 +44,7 @@ test.describe("Results page layout", () => {
 
     await expect(page.getByText("1 seat · 4 candidates · 1 ballot cast")).toBeVisible();
     await expect(page.getByTestId("turnout-count")).toHaveText("1");
+    await expect(page.getByText("Voters' names are hidden for this election.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Invites" })).toBeVisible();
     await expect(page.getByRole("tab")).toHaveCount(0);
     await expect(page.getByLabel("Voting link", { exact: true })).toHaveCount(0);
@@ -51,14 +52,46 @@ test.describe("Results page layout", () => {
     await expect(page.locator("summary", { hasText: "Voters (" })).toHaveCount(0);
   });
 
-  test("a closed invite-only election's results don't list voters", async ({ page, api }) => {
-    api.json("GET", "elections/results", { ...closedResults({ isPrivate: true }), voters: [], voterCount: 2 });
+  test("an invite-only election that shows voters has Invites and Voted tabs", async ({ page, api, signIn }) => {
+    const results = openResults({ ...ADMIN, voters: ["g1"], isPrivate: true, showVoters: true });
+    results.voters = [{ id: "g1", name: "Grace", isGuest: true }];
+    api.json("GET", "elections/results", results);
+    api.json("GET", "elections/guest-voters", [guest("g1", "Grace", true)]);
+    await signIn();
     await page.goto("/view-results?electionId=e1");
+    await expect(page.getByRole("tab")).toHaveText(["Invites1", "Voted1"]);
+    await page.getByRole("tab", { name: "Voted" }).click();
+    await expect(page.getByRole("tabpanel").getByText("Grace (guest)")).toBeVisible();
+  });
 
-    await expect(page.getByText("2 seats · 4 candidates · 2 ballots cast")).toBeVisible();
-    await expect(page.getByRole("list", { name: "Winners" })).toBeVisible();
-    await expect(page.locator("summary", { hasText: "Candidates (4)" })).toBeVisible();
-    await expect(page.locator("summary", { hasText: "Voters (" })).toHaveCount(0);
+  test("a public election that hides voters has Link and Invites tabs, no Voted tab", async ({ page, api, signIn }) => {
+    api.json("GET", "elections/results", { ...openResults({ ...ADMIN, showVoters: false }), voters: [], voterCount: 1 });
+    api.json("GET", "elections/guest-voters", []);
+    await signIn();
+    await page.goto("/view-results?electionId=e1");
+    await expect(page.getByRole("tab")).toHaveText(["Link", "Invites"]);
+    await expect(page.getByTestId("turnout-count")).toHaveText("1");
+  });
+
+  test("closed results of an election that hides voters don't list them, public or private", async ({ page, api }) => {
+    for (const isPrivate of [false, true]) {
+      api.json("GET", "elections/results", { ...closedResults({ isPrivate, showVoters: false }), voters: [], voterCount: 2 });
+      await page.goto("/view-results?electionId=e1");
+      await expect(page.getByText("2 seats · 4 candidates · 2 ballots cast")).toBeVisible();
+      await expect(page.getByRole("list", { name: "Winners" })).toBeVisible();
+      await expect(page.locator("summary", { hasText: "Candidates (4)" })).toBeVisible();
+      await expect(page.locator("summary", { hasText: "Voters (" })).toHaveCount(0);
+      await expect(page.getByText("Voters' names are hidden for this election.")).toBeVisible();
+    }
+  });
+
+  test("closed results of a private election that shows voters list them", async ({ page, api }) => {
+    const results = closedResults({ isPrivate: true, showVoters: true });
+    results.voters = [{ id: "g1", name: "Grace", isGuest: true }, { id: "g2", name: "Ada", isGuest: true }];
+    api.json("GET", "elections/results", results);
+    await page.goto("/view-results?electionId=e1");
+    await page.locator("summary", { hasText: "Voters (2)" }).click();
+    await expect(page.getByText("Grace (guest)")).toBeVisible();
   });
 
   test("a closed public election still lists its voters", async ({ page, api }) => {

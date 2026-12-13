@@ -165,6 +165,7 @@ test.describe("Create election", () => {
       numWinners: 2,
       closesAt: null,
       isPrivate: false,
+      showVoters: true,
     });
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
     await expect(page).toHaveURL(/\/view-results\?electionId=new-1&created=1$/);

@@ -14,8 +14,8 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, Copy, Link2, Lock, Mail, PartyPopper, Pencil, Square, Users } from "lucide-react";
-import { Tabs } from "@/components/Tabs";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, EyeOff, Link2, Lock, Mail, PartyPopper, Pencil, Square, Users } from "lucide-react";
+import { Tab, Tabs } from "@/components/Tabs";
 import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
 import { GuestInvites } from "@/components/GuestInvites";
 
@@ -104,10 +104,11 @@ const plural = (count: number, one: string, many: string) => `${formatNumber(cou
  */
 const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCreated, onCloseElection, isClosing, closeError }) => {
   const { election, voters, voteCountingResponse } = data
-  // Invite-only elections never list who voted, only how many.
+  // An election can hide who voted; then only the number is shown, from voterCount.
   const ballots = data.voterCount ?? voters.length
   const seats = election.numWinners
-  const showVoterList = !election.isPrivate && !(isAdmin && election.isOpen)
+  const showsVoters = election.showVoters ?? true
+  const showVoterList = showsVoters && !(isAdmin && election.isOpen)
 
   return (
     <div className="flex flex-col items-center w-full space-y-4">
@@ -138,7 +139,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
 
           {election.isOpen ? <VotingStatus election={election} isAdmin={isAdmin} /> : <></>}
 
-          {isAdmin ? (
+          {isAdmin && election.isOpen ? (
             <AdminActions
               election={election}
               hasVotes={election.voters.length > 0}
@@ -191,6 +192,8 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
             <Collapsible title={`Voters (${voters.length})`}>
               <VoterList voters={voters} />
             </Collapsible>
+          ) : !showsVoters && !(isAdmin && election.isOpen) ? (
+            <div className="py-3"><HiddenVotersNote /></div>
           ) : <></>}
         </Card>
       </div>
@@ -253,7 +256,7 @@ const VotingStatus: React.FC<{ election: Election, isAdmin: boolean }> = ({ elec
   </div>
 )
 
-/** Edit (while open), Duplicate and Close, for the election's administrators. */
+/** Edit and Close, for the election's administrators while voting is open. */
 const AdminActions: React.FC<{
   election: Election,
   hasVotes: boolean,
@@ -271,9 +274,6 @@ const AdminActions: React.FC<{
               : "Edit"}</TextButton>
           </Link>
         ) : <></>}
-        <Link href={`/create-election?from=${election.id}`}>
-          <TextButton className="ring-1 ring-outline gap-2"><Copy size={16} aria-hidden="true" />Duplicate</TextButton>
-        </Link>
         {election.isOpen ? (
           isClosing
             ? <CircularProgress size={24} />
@@ -310,7 +310,17 @@ const AdminActions: React.FC<{
 const VotersCard: React.FC<{ data: ElectionWinnersResponse, ballots: number }> = ({ data, ballots }) => {
   const { election, voters } = data
   const { data: guests } = useGuestVoters(election.id, true)
-  const [tab, setTab] = useState("link")
+  const showsVoters = election.showVoters ?? true
+  const isPrivate = election.isPrivate ?? false
+
+  // Invite-only elections have no public link; elections that hide voters have no list of them.
+  const tabs: (Tab & { panel: React.ReactNode })[] = [
+    ...(isPrivate ? [] : [{ id: "link", label: <><Link2 size={16} aria-hidden="true" className="hidden sm:inline" />Link</>, name: "Link", panel: <SharePanel election={election} /> }]),
+    { id: "invites", label: <><Mail size={16} aria-hidden="true" className="hidden sm:inline" />Invites{guests?.length ? <Count n={guests.length} /> : <></>}</>, name: "Invites", panel: <GuestInvites electionId={election.id} isPrivate={isPrivate} /> },
+    ...(showsVoters ? [{ id: "voted", label: <><Users size={16} aria-hidden="true" className="hidden sm:inline" />Voted<Count n={voters.length} /></>, name: "Voted", panel: <VoterList voters={voters} /> }] : []),
+  ]
+  const [tab, setTab] = useState(tabs[0].id)
+  const selected = tabs.find(t => t.id === tab) ?? tabs[0]
 
   return (
     <Card className="space-y-3">
@@ -324,31 +334,28 @@ const VotersCard: React.FC<{ data: ElectionWinnersResponse, ballots: number }> =
           <span className="text-xs text-on-surface-variant">voted so far</span>
         </p>
       </div>
+      {showsVoters ? <></> : <HiddenVotersNote />}
 
-      {election.isPrivate ? (
+      {tabs.length === 1 ? (
         <div className="space-y-3 border-t border-outline-variant pt-3">
           <h3 className="font-medium flex items-center gap-2"><Mail size={18} aria-hidden="true" />Invites</h3>
-          <GuestInvites electionId={election.id} isPrivate />
+          {selected.panel}
         </div>
       ) : (
-        <Tabs
-          label="Ways to vote"
-          selected={tab}
-          onSelect={setTab}
-          tabs={[
-            { id: "link", label: <><Link2 size={16} aria-hidden="true" className="hidden sm:inline" />Link</>, name: "Link" },
-            { id: "invites", label: <><Mail size={16} aria-hidden="true" className="hidden sm:inline" />Invites{guests?.length ? <Count n={guests.length} /> : <></>}</>, name: "Invites" },
-            { id: "voted", label: <><Users size={16} aria-hidden="true" className="hidden sm:inline" />Voted<Count n={voters.length} /></>, name: "Voted" },
-          ]}
-        >
-          {tab === "link" ? <SharePanel election={election} />
-            : tab === "invites" ? <GuestInvites electionId={election.id} />
-              : <VoterList voters={voters} />}
+        <Tabs label="Ways to vote" selected={selected.id} onSelect={setTab} tabs={tabs}>
+          {selected.panel}
         </Tabs>
       )}
     </Card>
   )
 }
+
+const HiddenVotersNote: React.FC = () => (
+  <p className="text-sm text-on-surface-variant flex items-center gap-2">
+    <EyeOff size={16} aria-hidden="true" className="shrink-0" />
+    Voters&apos; names are hidden for this election. Only the number who voted is shown.
+  </p>
+)
 
 const Count: React.FC<{ n: number }> = ({ n }) => (
   <span className="rounded-full bg-surface-container-high text-on-surface-variant text-xs px-1.5 min-w-5 text-center">{formatNumber(n)}</span>

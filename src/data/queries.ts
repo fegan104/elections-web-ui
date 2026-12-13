@@ -26,6 +26,8 @@ export interface CreateElectionRequest {
   closesAt: number | null;
   /** Invite-only: only people with a guest link can vote. */
   isPrivate: boolean;
+  /** Whether the results list who voted. Can be turned off any time, but only on before anyone votes. */
+  showVoters: boolean;
 }
 
 /** An open election's full new state. Only `closesAt` can change once someone has voted. */
