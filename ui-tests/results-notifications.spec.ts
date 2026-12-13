@@ -14,6 +14,8 @@ type FakePushOptions = {
   existingKey?: string | null;
   /** Leave PushManager out, like Safari on iOS outside the installed app. */
   noPush?: boolean;
+  /** The push service URL the browser hands out. */
+  endpoint?: string;
 };
 
 /**
@@ -31,6 +33,7 @@ async function fakePush(page: Page, options: FakePushOptions = {}) {
       permission,
       permissionRequests: 0,
       subscribeCalls: [] as number[][],
+      subscribeInTap: [] as boolean[],
       unsubscribed: 0,
       subscription: null as unknown,
     };
@@ -51,10 +54,21 @@ async function fakePush(page: Page, options: FakePushOptions = {}) {
     };
     const pushManager = {
       getSubscription: async () => state.subscription,
-      subscribe: async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => {
+      // Like Safari: subscribe() must be called synchronously from the tap's event handler, and it
+      // shows the permission prompt itself.
+      subscribe: ({ applicationServerKey, userVisibleOnly }: { applicationServerKey: Uint8Array; userVisibleOnly: boolean }) => {
+        const inTap = window.event?.type === "click";
         state.subscribeCalls.push(Array.from(applicationServerKey));
+        state.subscribeInTap.push(inTap);
+        if (!inTap) return Promise.reject(new DOMException("Push notification prompting can only be done from a user gesture.", "NotAllowedError"));
+        if (!userVisibleOnly) return Promise.reject(new DOMException("userVisibleOnly must be true", "NotAllowedError"));
+        if (state.permission !== "granted") {
+          state.permissionRequests++;
+          state.permission = answer;
+          if (answer !== "granted") return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
+        }
         state.subscription = makeSubscription(applicationServerKey.slice().buffer);
-        return state.subscription;
+        return Promise.resolve(state.subscription);
       },
     };
     Object.defineProperty(ServiceWorkerContainer.prototype, "ready", { get: () => Promise.resolve({ pushManager }) });
@@ -63,12 +77,15 @@ async function fakePush(page: Page, options: FakePushOptions = {}) {
     } else if (!("PushManager" in window)) {
       (window as unknown as { PushManager: unknown }).PushManager = function PushManager() {};
     }
-  }, { permission: options.permission ?? "default", answer: options.answer ?? "granted", existingKey: options.existingKey ?? null, noPush: options.noPush ?? false, endpoint: ENDPOINT });
+  }, { permission: options.permission ?? "default", answer: options.answer ?? "granted", existingKey: options.existingKey ?? null, noPush: options.noPush ?? false, endpoint: options.endpoint ?? ENDPOINT });
 }
 
-const pushState = (page: Page) => page.evaluate(() => (window as unknown as { __push: { permissionRequests: number; subscribeCalls: number[][]; unsubscribed: number } }).__push);
+const pushState = (page: Page) => page.evaluate(() => (window as unknown as { __push: { permissionRequests: number; subscribeCalls: number[][]; subscribeInTap: boolean[]; unsubscribed: number } }).__push);
 const notifyButton = (page: Page) => page.getByRole("button", { name: "Notify me when results are in" });
 const notifyingStatus = (page: Page) => page.getByRole("status").filter({ hasText: "We'll notify you when results are in." });
+
+/** A subscription exactly as Safari (macOS, or an iPhone Home Screen app) gives it. */
+const SAFARI_ENDPOINT = "https://web.push.apple.com/QGz3nB1yEJbqk1X_5gJk5VhTn4yQ7f9u0VZ9Jk0YwL2dYw";
 
 test.describe("Results notifications", () => {
   test.beforeEach(async ({ api }) => {
@@ -97,6 +114,7 @@ test.describe("Results notifications", () => {
     const state = await pushState(page);
     expect(state.permissionRequests).toBe(1);
     expect(state.subscribeCalls).toHaveLength(1);
+    expect(state.subscribeInTap).toEqual([true]);
     expect(Buffer.from(state.subscribeCalls[0]).toString("base64url")).toBe(SERVER_KEY);
 
     const [request] = api.calls("POST", "elections/notifications/subscribe");
@@ -146,10 +164,12 @@ test.describe("Results notifications", () => {
     api.json("GET", "elections/results", openResults());
     await signIn();
     await page.goto("/view-results?electionId=e1");
+    // The stale subscription is dropped before the tap, so the tap can subscribe straight away.
+    await expect.poll(async () => (await pushState(page)).unsubscribed).toBe(1);
     await notifyButton(page).click();
     await expect(notifyingStatus(page)).toBeVisible();
     const state = await pushState(page);
-    expect(state.unsubscribed).toBe(1);
+    expect(state.subscribeInTap).toEqual([true]);
     expect(Buffer.from(state.subscribeCalls[0]).toString("base64url")).toBe(SERVER_KEY);
   });
 
@@ -160,8 +180,8 @@ test.describe("Results notifications", () => {
     await page.goto("/view-results?electionId=e1");
     await notifyButton(page).click();
     await expect.poll(async () => (await pushState(page)).permissionRequests).toBe(1);
+    await expect(page.getByRole("alert").filter({ hasText: "weren't allowed" })).toBeVisible();
     await expect(notifyButton(page)).toBeEnabled();
-    expect((await pushState(page)).subscribeCalls).toHaveLength(0);
     expect(api.calls("POST", "elections/notifications/subscribe")).toHaveLength(0);
   });
 
@@ -199,6 +219,30 @@ test.describe("Results notifications", () => {
     await expect(page.getByRole("list", { name: "Winners" })).toBeVisible();
     await expect(notifyButton(page)).toHaveCount(0);
     expect((await pushState(page)).permissionRequests).toBe(0);
+  });
+
+  test.describe("in Safari: an iPhone Home Screen app, or Safari on a Mac", () => {
+    test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1" });
+
+    test("subscribes from the tap itself and sends Safari's subscription to the API", async ({ page, api, signIn }) => {
+      await fakePush(page, { endpoint: SAFARI_ENDPOINT });
+      // An installed Home Screen app runs standalone.
+      await page.addInitScript(() => { Object.defineProperty(navigator, "standalone", { get: () => true }); });
+      api.json("GET", "elections/results", openResults());
+      await signIn();
+      await page.goto("/view-results?electionId=e1");
+      await expect(page.getByText("Home Screen")).toHaveCount(0);
+      await notifyButton(page).click();
+      await expect(notifyingStatus(page)).toBeVisible();
+      const state = await pushState(page);
+      expect(state.subscribeInTap).toEqual([true]);
+      expect(state.permissionRequests).toBe(1);
+      expect(api.calls("POST", "elections/notifications/subscribe")[0].postDataJSON()).toEqual({
+        endpoint: SAFARI_ENDPOINT,
+        expirationTime: null,
+        keys: { p256dh: expect.stringMatching(/^B[\w-]{86}$/), auth: expect.stringMatching(/^[\w-]{22}$/) },
+      });
+    });
   });
 
   test.describe("on an iPhone, in Safari rather than the installed app", () => {
