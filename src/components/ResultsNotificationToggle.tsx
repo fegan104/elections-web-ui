@@ -6,6 +6,7 @@ import CircularProgress from "@/components/CircularProgress";
 import { ElectionId } from "@/data/model/models";
 import {
   isIosOutsideInstalledApp,
+  startSubscribing,
   useResultsNotificationState,
   useToggleResultsNotification,
 } from "@/data/resultsNotifications";
@@ -15,7 +16,8 @@ import {
  * browser's permission prompt only appears after they tap the button, never on page load.
  */
 export function ResultsNotificationToggle({ electionId }: { electionId: ElectionId }) {
-  const { data: state, isPending } = useResultsNotificationState(electionId);
+  const { data: status, isPending } = useResultsNotificationState(electionId);
+  const state = status?.state;
   const toggle = useToggleResultsNotification(electionId);
   const [iosHint, setIosHint] = useState(false);
   useEffect(() => setIosHint(isIosOutsideInstalledApp()), []);
@@ -57,15 +59,18 @@ export function ResultsNotificationToggle({ electionId }: { electionId: Election
     );
   }
 
+  const ready = status?.ready;
   const turnOn = () => {
-    // Ask in the tap itself: Safari ignores permission requests made after an await.
-    const permission = Notification.requestPermission();
-    toggle.mutate({ on: true, permission });
+    if (!ready) return;
+    // Subscribe in the tap itself, with nothing awaited first: Safari only allows the permission
+    // prompt (and the subscription) straight from a user gesture.
+    const subscribing = startSubscribing(ready);
+    toggle.mutate({ on: true, subscribing });
   };
 
   return (
     <div className="space-y-1">
-      <TextButton className="w-full ring-1 gap-2" onClick={turnOn} disabled={toggle.isPending}>
+      <TextButton className="w-full ring-1 gap-2" onClick={turnOn} disabled={toggle.isPending || !ready}>
         {toggle.isPending ? <CircularProgress size={20} /> : <Bell size={18} aria-hidden="true" />}
         Notify me when results are in
       </TextButton>

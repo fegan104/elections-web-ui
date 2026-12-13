@@ -60,6 +60,8 @@ interface ResultsNotification {
   tag: string;
 }
 
+// Every push must show a notification: Safari revokes push permission from a site whose service
+// worker receives a push without showing one (and Chrome shows a generic one).
 self.addEventListener("push", (event) => {
   let message: Partial<ResultsNotification> = {};
   try {
@@ -89,9 +91,14 @@ self.addEventListener("notificationclick", (event) => {
       // Reuse an open window of the app (the installed app's, on a phone) instead of a new one.
       const existing = windows.find((client) => client.url === url) ?? windows[0];
       if (existing) {
-        const focused = await existing.focus();
-        if (focused.url !== url) await focused.navigate(url);
-        return;
+        try {
+          const focused = await existing.focus();
+          // navigate() only works on a window this worker controls, and not every browser has it.
+          if (focused.url !== url) await focused.navigate(url);
+          return;
+        } catch {
+          // Fall through and open the results instead.
+        }
       }
       await self.clients.openWindow(url);
     })(),
