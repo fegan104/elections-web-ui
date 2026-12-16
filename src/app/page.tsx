@@ -1,11 +1,8 @@
 'use client'
-import { useCurrentUsersElections } from "@/data/queries"
-import { Election } from "@/data/model/models"
 import FloatingActionButton, { TextButton, TonalButton } from "@/components/Buttons";
-import { ErrorMessage } from "@/components/ErrorMessage";
 import useFirebaseUser from "@/data/useFirebaseUser";
-import { CirclePlus } from "lucide-react";
-import { formatClosingTime } from "@/data/closingTime"
+import { Archive, CirclePlus } from "lucide-react";
+import { ElectionsView } from "@/components/ElectionsView";
 import Link from "next/link";
 
 export default function Home() {
@@ -106,110 +103,24 @@ const LandingPage = () => {
 const ViewElections = () => {
   return (
     <main className="pb-12">
-      <h1 className="text-lg px-4">Elections</h1>
+      <div className="flex items-center px-4 min-h-10">
+        <h1 className="flex-1 text-lg">Elections</h1>
+        {/* Phones have no drawer, so the archived elections are a trailing icon button here. */}
+        <Link
+          href="/archived"
+          aria-label="Archived elections"
+          title="Archived elections"
+          className="md:hidden -me-2 size-10 inline-flex items-center justify-center rounded-full text-on-surface-variant
+            hover:bg-on-surface/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Archive aria-hidden="true" className="size-6" />
+        </Link>
+      </div>
 
-      <ViewElectionsContent />
+      <ElectionsView archived={false} />
 
       <FloatingCreateElectionButton />
     </main>
-  )
-}
-
-const ViewElectionsContent = () => {
-  const { data, isPending, error } = useCurrentUsersElections()
-
-  if (data) {
-    // Possibly last visit's list, refreshing in the background.
-    return <ElectionList elections={data} />
-  } else if (isPending) {
-    return <ElectionListSkeleton />
-  } else if (error) {
-    return (
-      <ErrorMessage>
-        {error.message}
-      </ErrorMessage>
-    )
-  }
-}
-
-/** Placeholder cards in the shape of the election cards while the list loads. */
-const ElectionListSkeleton = () => {
-  return (
-    <div role="status" aria-label="Loading elections" className="grid lg:grid-cols-3 md:grid-cols-2 sm:grid-cols-1 gap-4 p-4">
-      {[0, 1, 2].map((i) => (
-        <div key={i} data-testid="election-skeleton" className="bg-surface-container-high rounded-lg p-4 space-y-3 motion-safe:animate-pulse">
-          <div className="h-5 w-2/3 rounded bg-surface-container-highest" />
-          <div className="h-4 w-1/3 rounded bg-surface-container-highest" />
-          <div className="space-y-2 pt-1">
-            <div className="h-3 w-1/2 rounded bg-surface-container-highest" />
-            <div className="h-3 w-2/5 rounded bg-surface-container-highest" />
-            <div className="h-3 w-1/2 rounded bg-surface-container-highest" />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <div className="h-10 w-16 rounded-full bg-surface-container-highest" />
-            <div className="h-10 w-28 rounded-full bg-surface-container-highest" />
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-const ElectionList: React.FC<{ elections: Election[] }> = ({ elections }) => {
-  return (
-    <div className="grid lg:grid-cols-3 md:grid-cols-2 sm:grid-cols-1 gap-4 p-4">
-      {elections.map((election) => <div key={election.id} className="bg-primary-container rounded-lg p-4">
-        <div className="space-y-3 flex flex-col h-full">
-
-          <ElectionStatus election={election} />
-
-          <div className="flex flex-1 flex-col place-content-end">
-
-            <div className="flex flex-wrap justify-end items-center gap-2">
-
-              <Link href={`/vote?electionId=${election.id}`} className={`${!election.isOpen || election.isPrivate ? "hidden" : ""}`}>
-                <TextButton className="ring-primary ring-1"> {"Vote"} </TextButton>
-              </Link>
-
-              <Link href={`/view-results?electionId=${election.id}`}>
-                <TextButton className="ring-primary ring-1"> {"View Results"} </TextButton>
-              </Link>
-            </div>
-
-          </div>
-        </div>
-      </div>)}
-    </div>
-  )
-};
-
-const ElectionStatus: React.FC<{ election: Election }> = ({ election }) => {
-  return (
-    <div>
-      <h2 className="text-lg font-bold underline">{election.name}</h2>
-      <div>
-        <span className="text-base font-bold">Status: </span>
-        <span className="text-base">{election.isOpen ? "Open" : "Closed"}{election.isPrivate ? " · Invite only" : ""}</span>
-      </div>
-      {election.isOpen && election.closesAt != null ? (
-        <div className="text-sm">Closes {formatClosingTime(election.closesAt)}</div>
-      ) : <></>}
-
-      <div>
-        <h3 className="font-bold">Candidates:</h3>
-        <ul className="my-1 list-disc list-inside">
-          {election.candidates.map((candidate) => (
-            <li key={candidate.id} className="text-sm">
-              {candidate.name}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div>
-        <h3 className="font-bold">Voters: {election.voters.length} total votes</h3>
-      </div>
-    </div>
   )
 }
 
