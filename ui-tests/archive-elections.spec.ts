@@ -24,8 +24,10 @@ async function chooseFromMenu(page: Page, inCard: Locator, name: string, item: "
   await page.getByRole("menu", { name: `More options for ${name}` }).getByRole("menuitem", { name: item }).click();
 }
 
+const PHONE = { width: 390, height: 844 };
+
 test.describe("Archiving elections", () => {
-  test("archiving moves an election to the Archived tab, and unarchiving brings it back", async ({ page, api, signIn }) => {
+  test("archiving moves an election to Archived (in the drawer), and unarchiving brings it back", async ({ page, api, signIn }) => {
     const elections = [
       makeElection({ id: "old-1", name: "Old board", isOpen: false }),
       makeElection({ id: "new-1", name: "Board 2026", isOpen: true }),
@@ -33,19 +35,21 @@ test.describe("Archiving elections", () => {
     mockArchiving(api, elections);
     await signIn();
 
-    await expect(page.getByRole("tab", { name: "Active" })).toHaveAttribute("aria-selected", "true");
     await expect(card(page, "Old board")).toBeVisible();
     await chooseFromMenu(page, card(page, "Old board"), "Old board", "Archive");
 
     await expect(card(page, "Old board")).toHaveCount(0);
     await expect(card(page, "Board 2026")).toBeVisible();
     await expect(page.getByTestId("archive-snackbar")).toContainText('Archived "Old board"');
-    await expect(page.getByRole("tab", { name: "Archived (1)" })).toBeVisible();
     await expect.poll(() => api.calls("POST", "elections/archive").length).toBe(1);
     expect(new URL(api.calls("POST", "elections/archive")[0].url()).searchParams.get("electionId")).toBe("old-1");
     expect(api.calls("POST", "elections/archive")[0].headers()["authorization"]).toMatch(/^Bearer ey/);
+    // Desktop gets there from the drawer, not the phone row.
+    await expect(page.getByTestId("archived-row")).toBeHidden();
 
-    await page.getByRole("tab", { name: "Archived (1)" }).click();
+    await page.getByRole("link", { name: "Archived", exact: true }).click();
+    await expect(page).toHaveURL(/\/archived/);
+    await expect(page.getByRole("heading", { name: "Archived elections" })).toBeVisible();
     await expect(card(page, "Board 2026")).toHaveCount(0);
     const archived = card(page, "Old board");
     await expect(archived).toBeVisible();
@@ -58,8 +62,39 @@ test.describe("Archiving elections", () => {
     await expect(page.getByTestId("archive-snackbar")).toContainText('Unarchived "Old board"');
     await expect.poll(() => api.calls("POST", "elections/unarchive").length).toBe(1);
 
-    await page.getByRole("tab", { name: "Active" }).click();
+    await page.getByRole("link", { name: "View My Elections" }).click();
     await expect(card(page, "Old board")).toBeVisible();
+  });
+
+  test("on phones an Archived row atop the list leads to archived elections, with a way back", async ({ page, api, signIn }) => {
+    await page.setViewportSize(PHONE);
+    mockArchiving(api, [
+      makeElection({ id: "old-1", name: "Old board", isOpen: false, isArchived: true }),
+      makeElection({ id: "old-2", name: "Older board", isOpen: false, isArchived: true }),
+      makeElection({ id: "new-1", name: "Board 2026" }),
+    ]);
+    await signIn();
+
+    const row = page.getByTestId("archived-row");
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Archived");
+    await expect(row).toContainText("2");
+    await expect(card(page, "Old board")).toHaveCount(0);
+    await row.click();
+
+    await expect(page).toHaveURL(/\/archived/);
+    await expect(card(page, "Old board")).toBeVisible();
+    await expect(card(page, "Older board")).toBeVisible();
+    await page.getByRole("link", { name: "Back to elections" }).click();
+    await expect(card(page, "Board 2026")).toBeVisible();
+  });
+
+  test("the Archived row is left out when nothing is archived", async ({ page, api, signIn }) => {
+    await page.setViewportSize(PHONE);
+    mockArchiving(api, [makeElection({ id: "new-1", name: "Board 2026" })]);
+    await signIn();
+    await expect(card(page, "Board 2026")).toBeVisible();
+    await expect(page.getByTestId("archived-row")).toHaveCount(0);
   });
 
   test("the overflow menu has one item, works from the keyboard, and closes on Escape or an outside click", async ({ page, api, signIn }) => {
@@ -115,25 +150,30 @@ test.describe("Archiving elections", () => {
     await chooseFromMenu(page, card(page, "Picnic vote"), "Picnic vote", "Archive");
     await expect(page.getByTestId("archive-snackbar")).toContainText(`Couldn't archive "Picnic vote". Try again.`);
     await expect(card(page, "Picnic vote")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Archived (0)" })).toBeVisible();
   });
 
-  test("the Archived tab survives going to results and back", async ({ page, api, signIn }) => {
+  test("Back from an archived election's results returns to Archived", async ({ page, api, signIn }) => {
     mockArchiving(api, [
       makeElection({ id: "old-1", name: "Old board", isOpen: false, isArchived: true }),
       makeElection({ id: "new-1", name: "Board 2026" }),
     ]);
     await signIn();
 
-    await page.getByRole("tab", { name: "Archived (1)" }).click();
-    await expect(page).toHaveURL(/#archived$/);
+    await page.getByRole("link", { name: "Archived", exact: true }).click();
     await card(page, "Old board").getByRole("link", { name: "View Results" }).click();
     await expect(page).toHaveURL(/view-results/);
     await page.goBack();
 
-    await expect(page.getByRole("tab", { name: "Archived (1)" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: "Archived elections" })).toBeVisible();
     await expect(card(page, "Old board")).toBeVisible();
     await expect(card(page, "Board 2026")).toHaveCount(0);
+  });
+
+  test("signed-out visitors to Archived are asked to sign in, and the drawer hides the link", async ({ page, api }) => {
+    void api;
+    await page.goto("/archived");
+    await expect(page.getByText("Sign in to see your archived elections.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Archived", exact: true })).toHaveCount(0);
   });
 
   test("elections from an API without archiving all show as active", async ({ page, api, signIn }) => {
@@ -142,6 +182,5 @@ test.describe("Archiving elections", () => {
     api.json("GET", "elections", [legacy]);
     await signIn();
     await expect(card(page, "Legacy poll")).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Archived (0)" })).toBeVisible();
   });
 });

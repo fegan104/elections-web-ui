@@ -4,7 +4,7 @@ import "./globals.css";
 import useFirebaseUser from "@/data/useFirebaseUser";
 import { auth, signOut } from "@/data/firebaseClient"
 import { TextButton, TonalButton } from "@/components/Buttons";
-import { PlusCircle, UserCircle } from "lucide-react";
+import { Archive, PlusCircle, UserCircle } from "lucide-react";
 import Link from "next/link";
 import { QueryProvider } from "@/components/QueryProvider";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
@@ -132,6 +132,7 @@ const TopAppBar = () => {
 };
 
 const SideBar = () => {
+  const { status } = useFirebaseUser();
 
   return (
     <div className="p-4 justify-items-center">
@@ -144,6 +145,14 @@ const SideBar = () => {
           <TextButton>View My Elections</TextButton>
         </Link>
       </div>
+
+      {status != "unauthenticated" && (
+        <div className={`pt-1 justify-center ${status == "loading" ? "signed-in-only" : ""}`}>
+          <Link href="/archived">
+            <TextButton><Archive size={18} className="me-2" aria-hidden="true" />Archived</TextButton>
+          </Link>
+        </div>
+      )}
     </div>
   )
 };
