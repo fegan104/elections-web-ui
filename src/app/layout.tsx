@@ -4,7 +4,7 @@ import "./globals.css";
 import useFirebaseUser from "@/data/useFirebaseUser";
 import { auth, signOut } from "@/data/firebaseClient"
 import { TextButton, TonalButton } from "@/components/Buttons";
-import { Archive, PlusCircle, UserCircle } from "lucide-react";
+import { Archive, PlusCircle, UserCircle, Vote } from "lucide-react";
 import Link from "next/link";
 import { QueryProvider } from "@/components/QueryProvider";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
@@ -140,16 +140,16 @@ const SideBar = () => {
         <TonalButton><PlusCircle size={24} className="pe-1" /> Create an Election</TonalButton>
       </Link>
 
-      <div className="pt-4 justify-center">
-        <Link href="/">
-          <TextButton>View My Elections</TextButton>
+      <div className="pt-4 w-full">
+        <Link href="/" className="block w-full">
+          <TextButton className="w-full !justify-start"><Vote size={18} className="me-2" aria-hidden="true" />View My Elections</TextButton>
         </Link>
       </div>
 
       {status != "unauthenticated" && (
-        <div className={`pt-1 justify-center ${status == "loading" ? "signed-in-only" : ""}`}>
-          <Link href="/archived">
-            <TextButton><Archive size={18} className="me-2" aria-hidden="true" />Archived</TextButton>
+        <div className={`pt-1 w-full ${status == "loading" ? "signed-in-only" : ""}`}>
+          <Link href="/archived" className="block w-full">
+            <TextButton className="w-full !justify-start"><Archive size={18} className="me-2" aria-hidden="true" />Archived</TextButton>
           </Link>
         </div>
       )}

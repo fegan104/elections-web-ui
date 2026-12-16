@@ -1,7 +1,7 @@
 'use client'
 import FloatingActionButton, { TextButton, TonalButton } from "@/components/Buttons";
 import useFirebaseUser from "@/data/useFirebaseUser";
-import { CirclePlus } from "lucide-react";
+import { Archive, CirclePlus } from "lucide-react";
 import { ElectionsView } from "@/components/ElectionsView";
 import Link from "next/link";
 
@@ -103,7 +103,19 @@ const LandingPage = () => {
 const ViewElections = () => {
   return (
     <main className="pb-12">
-      <h1 className="text-lg px-4">Elections</h1>
+      <div className="flex items-center px-4 min-h-10">
+        <h1 className="flex-1 text-lg">Elections</h1>
+        {/* Phones have no drawer, so the archived elections are a trailing icon button here. */}
+        <Link
+          href="/archived"
+          aria-label="Archived elections"
+          title="Archived elections"
+          className="md:hidden -me-2 size-10 inline-flex items-center justify-center rounded-full text-on-surface-variant
+            hover:bg-on-surface/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Archive aria-hidden="true" className="size-6" />
+        </Link>
+      </div>
 
       <ElectionsView archived={false} />
 

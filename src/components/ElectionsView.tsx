@@ -1,7 +1,7 @@
 "use client"
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ChevronRight } from "lucide-react";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useCurrentUsersElections, useSetElectionArchived } from "@/data/queries";
 import { Election, ElectionId } from "@/data/model/models";
 import { formatClosingTime } from "@/data/closingTime";
@@ -55,33 +55,11 @@ const ArchivableElectionList: React.FC<{ elections: Election[], archived: boolea
 
   return (
     <div className="px-4 pt-2">
-      {archived ? <></> : <ArchivedRow count={archivedElections.length} />}
       {shown.length > 0
         ? <ElectionList elections={shown} onArchive={archive} />
         : <EmptyState archived={archived} anyElections={elections.length > 0} />}
       {change ? <ArchiveSnackbar change={change} onUndo={undo} onDismiss={() => setChange(null)} /> : <></>}
     </div>
-  )
-}
-
-/**
- * On phones, where there's no navigation drawer, a list item at the top of the list leads to the
- * archived elections, like the Archived row atop a chat list. Desktop has it in the drawer.
- */
-const ArchivedRow: React.FC<{ count: number }> = ({ count }) => {
-  if (count === 0) return <></>
-  return (
-    <Link
-      href="/archived"
-      data-testid="archived-row"
-      className="md:hidden flex items-center gap-4 h-14 -mx-4 px-4 mb-2 text-on-surface hover:bg-on-surface/5
-        focus:outline-none focus-visible:bg-on-surface/10"
-    >
-      <Archive aria-hidden="true" className="size-6 text-on-surface-variant" />
-      <span className="flex-1 text-base">Archived</span>
-      <span className="text-sm text-on-surface-variant">{count}</span>
-      <ChevronRight aria-hidden="true" className="size-5 text-on-surface-variant" />
-    </Link>
   )
 }
 

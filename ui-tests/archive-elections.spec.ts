@@ -44,8 +44,8 @@ test.describe("Archiving elections", () => {
     await expect.poll(() => api.calls("POST", "elections/archive").length).toBe(1);
     expect(new URL(api.calls("POST", "elections/archive")[0].url()).searchParams.get("electionId")).toBe("old-1");
     expect(api.calls("POST", "elections/archive")[0].headers()["authorization"]).toMatch(/^Bearer ey/);
-    // Desktop gets there from the drawer, not the phone row.
-    await expect(page.getByTestId("archived-row")).toBeHidden();
+    // Desktop gets there from the drawer, not the phone's header icon.
+    await expect(page.getByRole("link", { name: "Archived elections" })).toBeHidden();
 
     await page.getByRole("link", { name: "Archived", exact: true }).click();
     await expect(page).toHaveURL(/\/archived/);
@@ -66,7 +66,7 @@ test.describe("Archiving elections", () => {
     await expect(card(page, "Old board")).toBeVisible();
   });
 
-  test("on phones an Archived row atop the list leads to archived elections, with a way back", async ({ page, api, signIn }) => {
+  test("on phones an archive icon in the Elections header opens archived elections, with a way back", async ({ page, api, signIn }) => {
     await page.setViewportSize(PHONE);
     mockArchiving(api, [
       makeElection({ id: "old-1", name: "Old board", isOpen: false, isArchived: true }),
@@ -75,12 +75,18 @@ test.describe("Archiving elections", () => {
     ]);
     await signIn();
 
-    const row = page.getByTestId("archived-row");
-    await expect(row).toBeVisible();
-    await expect(row).toContainText("Archived");
-    await expect(row).toContainText("2");
+    await expect(card(page, "Board 2026")).toBeVisible();
     await expect(card(page, "Old board")).toHaveCount(0);
-    await row.click();
+    // No drawer on phones.
+    await expect(page.getByRole("link", { name: "Archived", exact: true })).toBeHidden();
+    const icon = page.getByRole("link", { name: "Archived elections" });
+    await expect(icon).toBeVisible();
+    // It sits at the end of the Elections header row.
+    const heading = await page.getByRole("heading", { name: "Elections", exact: true }).boundingBox();
+    const iconBox = await icon.boundingBox();
+    expect(Math.abs((iconBox!.y + iconBox!.height / 2) - (heading!.y + heading!.height / 2))).toBeLessThan(4);
+    expect(iconBox!.x).toBeGreaterThanOrEqual(heading!.x + heading!.width - 1);
+    await icon.click();
 
     await expect(page).toHaveURL(/\/archived/);
     await expect(card(page, "Old board")).toBeVisible();
@@ -89,12 +95,20 @@ test.describe("Archiving elections", () => {
     await expect(card(page, "Board 2026")).toBeVisible();
   });
 
-  test("the Archived row is left out when nothing is archived", async ({ page, api, signIn }) => {
+  test("on phones the archive icon is there even with nothing archived", async ({ page, api, signIn }) => {
     await page.setViewportSize(PHONE);
     mockArchiving(api, [makeElection({ id: "new-1", name: "Board 2026" })]);
     await signIn();
-    await expect(card(page, "Board 2026")).toBeVisible();
-    await expect(page.getByTestId("archived-row")).toHaveCount(0);
+    await page.getByRole("link", { name: "Archived elections" }).click();
+    await expect(page.getByText("No archived elections")).toBeVisible();
+  });
+
+  test("every drawer item has an icon", async ({ page, api, signIn }) => {
+    mockArchiving(api, [makeElection({ id: "new-1", name: "Board 2026" })]);
+    await signIn();
+    for (const name of ["Create an Election", "View My Elections", "Archived"]) {
+      await expect(page.getByRole("button", { name, exact: true }).locator("svg")).toHaveCount(1);
+    }
   });
 
   test("the overflow menu has one item, works from the keyboard, and closes on Escape or an outside click", async ({ page, api, signIn }) => {
