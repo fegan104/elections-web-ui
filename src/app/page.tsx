@@ -6,6 +6,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import useFirebaseUser from "@/data/useFirebaseUser";
 import { Archive, ArchiveRestore, CirclePlus } from "lucide-react";
 import { Tabs } from "@/components/Tabs";
+import { OverflowMenu } from "@/components/OverflowMenu";
 import { useEffect, useRef, useState } from "react";
 import { formatClosingTime } from "@/data/closingTime"
 import Link from "next/link";
@@ -297,7 +298,7 @@ const ElectionList: React.FC<{ elections: Election[], onArchive: (election: Elec
             <div className="flex-1 min-w-0">
               <ElectionStatus election={election} />
             </div>
-            <ArchiveButton election={election} onArchive={onArchive} />
+            <ElectionMenu election={election} onArchive={onArchive} />
           </div>
 
           <div className="flex flex-1 flex-col place-content-end">
@@ -350,24 +351,19 @@ const ElectionStatus: React.FC<{ election: Election }> = ({ election }) => {
   )
 }
 
-/** A Material standard icon button that archives the election, or unarchives an archived one. */
-const ArchiveButton: React.FC<{ election: Election, onArchive: (election: Election, archived: boolean) => void }> = ({ election, onArchive }) => {
-  const label = `${election.isArchived ? "Unarchive" : "Archive"} ${election.name}`
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={election.isArchived ? "Unarchive" : "Archive"}
-      onClick={() => onArchive(election, !election.isArchived)}
-      className="-mt-2 -me-2 shrink-0 size-10 inline-flex items-center justify-center rounded-full text-on-primary-container
-        hover:bg-on-primary-container/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      {election.isArchived
-        ? <ArchiveRestore aria-hidden="true" className="size-5" />
-        : <Archive aria-hidden="true" className="size-5" />}
-    </button>
-  )
-}
+/** The card's overflow menu, holding Archive (or Unarchive on an archived election). */
+const ElectionMenu: React.FC<{ election: Election, onArchive: (election: Election, archived: boolean) => void }> = ({ election, onArchive }) => (
+  <OverflowMenu
+    label={`More options for ${election.name}`}
+    className="-mt-2 -me-2 shrink-0"
+    buttonClassName="text-on-primary-container hover:bg-on-primary-container/10"
+    items={[
+      election.isArchived
+        ? { label: "Unarchive", icon: <ArchiveRestore className="size-5" />, onSelect: () => onArchive(election, false) }
+        : { label: "Archive", icon: <Archive className="size-5" />, onSelect: () => onArchive(election, true) },
+    ]}
+  />
+)
 
 function FloatingCreateElectionButton() {
   return <div className="md:hidden">
