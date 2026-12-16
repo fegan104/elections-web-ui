@@ -19,6 +19,8 @@ export interface Election {
   isPrivate?: boolean;
   /** Whether the results list who voted, or only how many. Missing from older API versions (shown). */
   showVoters?: boolean;
+  /** Hidden from the administrators' elections list (shown under Archived). Missing from older API versions. */
+  isArchived?: boolean;
 }
 
 export interface ElectionCandidate {

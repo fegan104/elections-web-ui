@@ -1,10 +1,12 @@
 'use client'
-import { useCurrentUsersElections } from "@/data/queries"
-import { Election } from "@/data/model/models"
+import { useCurrentUsersElections, useSetElectionArchived } from "@/data/queries"
+import { Election, ElectionId } from "@/data/model/models"
 import FloatingActionButton, { TextButton, TonalButton } from "@/components/Buttons";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import useFirebaseUser from "@/data/useFirebaseUser";
-import { CirclePlus } from "lucide-react";
+import { Archive, ArchiveRestore, CirclePlus } from "lucide-react";
+import { Tabs } from "@/components/Tabs";
+import { useEffect, useRef, useState } from "react";
 import { formatClosingTime } from "@/data/closingTime"
 import Link from "next/link";
 
@@ -120,7 +122,7 @@ const ViewElectionsContent = () => {
 
   if (data) {
     // Possibly last visit's list, refreshing in the background.
-    return <ElectionList elections={data} />
+    return <ArchivableElectionList elections={data} />
   } else if (isPending) {
     return <ElectionListSkeleton />
   } else if (error) {
@@ -130,6 +132,136 @@ const ViewElectionsContent = () => {
       </ErrorMessage>
     )
   }
+}
+
+type ElectionsTab = "active" | "archived"
+
+/** The Archived tab is kept in the URL hash, so Back from an archived election's results returns to it. */
+const ARCHIVED_HASH = "#archived"
+
+/** What the snackbar offers to undo: the last archive or unarchive. */
+interface ArchiveChange {
+  electionId: ElectionId
+  name: string
+  archived: boolean
+  failed?: boolean
+}
+
+/**
+ * The elections in two tabs: Active, and Archived for the ones the user has put away. Archiving
+ * moves a card at once and shows a snackbar with Undo, as Material does for reversible actions.
+ */
+const ArchivableElectionList: React.FC<{ elections: Election[] }> = ({ elections }) => {
+  const [tab, setTab] = useState<ElectionsTab>("active")
+  const [change, setChange] = useState<ArchiveChange | null>(null)
+  const setArchived = useSetElectionArchived()
+
+  useEffect(() => {
+    if (window.location.hash === ARCHIVED_HASH) setTab("archived")
+  }, [])
+
+  const selectTab = (id: string) => {
+    const next = id === "archived" ? "archived" : "active"
+    setTab(next)
+    const url = window.location.pathname + window.location.search + (next === "archived" ? ARCHIVED_HASH : "")
+    window.history.replaceState(window.history.state, "", url)
+  }
+
+  const archive = (election: Election, archived: boolean) => {
+    const next: ArchiveChange = { electionId: election.id, name: election.name, archived }
+    setChange(next)
+    setArchived.mutate(
+      { electionId: election.id, archived },
+      { onError: () => setChange({ ...next, failed: true }) },
+    )
+  }
+
+  const undo = () => {
+    if (!change) return
+    setArchived.mutate({ electionId: change.electionId, archived: !change.archived })
+    setChange(null)
+  }
+
+  if (elections.length === 0) return <></>
+
+  const archived = elections.filter(e => e.isArchived)
+  const active = elections.filter(e => !e.isArchived)
+  const shown = tab === "archived" ? archived : active
+
+  return (
+    <div className="px-4">
+      <Tabs
+        label="Elections"
+        selected={tab}
+        onSelect={selectTab}
+        tabs={[
+          { id: "active", label: "Active" },
+          {
+            id: "archived",
+            label: <>Archived{archived.length > 0 ? <span className="text-xs rounded-full bg-secondary-container text-on-secondary-container px-1.5 min-w-5">{archived.length}</span> : <></>}</>,
+            name: `Archived (${archived.length})`,
+          },
+        ]}
+      >
+        {shown.length > 0
+          ? <ElectionList elections={shown} onArchive={archive} />
+          : <EmptyTab tab={tab} />}
+      </Tabs>
+      {change ? <ArchiveSnackbar change={change} onUndo={undo} onDismiss={() => setChange(null)} /> : <></>}
+    </div>
+  )
+}
+
+const EmptyTab: React.FC<{ tab: ElectionsTab }> = ({ tab }) => (
+  <div className="flex flex-col items-center text-center gap-2 py-12 px-4 text-on-surface-variant">
+    <Archive aria-hidden="true" className="size-10 opacity-60" />
+    {tab === "archived" ? (
+      <>
+        <p className="text-base text-on-surface">No archived elections</p>
+        <p className="text-sm max-w-sm">Archive an election to hide it from your list. You can still open it, and unarchive it any time.</p>
+      </>
+    ) : (
+      <>
+        <p className="text-base text-on-surface">All your elections are archived</p>
+        <p className="text-sm max-w-sm">They&apos;re in the Archived tab. New elections show up here.</p>
+      </>
+    )}
+  </div>
+)
+
+/** How long the snackbar stays up, per Material's guidance for snackbars with an action. */
+const SNACKBAR_MS = 6000
+
+const ArchiveSnackbar: React.FC<{ change: ArchiveChange, onUndo: () => void, onDismiss: () => void }> = ({ change, onUndo, onDismiss }) => {
+  const dismiss = useRef(onDismiss)
+  dismiss.current = onDismiss
+
+  useEffect(() => {
+    const timer = setTimeout(() => dismiss.current(), SNACKBAR_MS)
+    return () => clearTimeout(timer)
+  }, [change])
+
+  const message = change.failed
+    ? `Couldn't ${change.archived ? "archive" : "unarchive"} "${change.name}". Try again.`
+    : `${change.archived ? "Archived" : "Unarchived"} "${change.name}"`
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="archive-snackbar"
+      // Above the Create button on phones, as Material places snackbars over a FAB.
+      className="fixed bottom-24 md:bottom-4 left-1/2 z-50 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md
+        flex items-center gap-2 rounded-md bg-inverse-surface text-inverse-on-surface shadow-lg ps-4 pe-2 py-2"
+    >
+      <span className="flex-1 min-w-0 text-sm break-words">{message}</span>
+      {change.failed ? <></> : (
+        <TextButton className="!text-inverse-primary hover:!bg-inverse-on-surface/10" onClick={onUndo}>
+          Undo
+        </TextButton>
+      )}
+    </div>
+  )
 }
 
 /** Placeholder cards in the shape of the election cards while the list loads. */
@@ -155,13 +287,18 @@ const ElectionListSkeleton = () => {
   )
 }
 
-const ElectionList: React.FC<{ elections: Election[] }> = ({ elections }) => {
+const ElectionList: React.FC<{ elections: Election[], onArchive: (election: Election, archived: boolean) => void }> = ({ elections, onArchive }) => {
   return (
-    <div className="grid lg:grid-cols-3 md:grid-cols-2 sm:grid-cols-1 gap-4 p-4">
-      {elections.map((election) => <div key={election.id} className="bg-primary-container rounded-lg p-4">
+    <div className="grid lg:grid-cols-3 md:grid-cols-2 sm:grid-cols-1 gap-4 pb-4">
+      {elections.map((election) => <div key={election.id} data-testid="election-card" className="bg-primary-container rounded-lg p-4">
         <div className="space-y-3 flex flex-col h-full">
 
-          <ElectionStatus election={election} />
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <ElectionStatus election={election} />
+            </div>
+            <ArchiveButton election={election} onArchive={onArchive} />
+          </div>
 
           <div className="flex flex-1 flex-col place-content-end">
 
@@ -210,6 +347,25 @@ const ElectionStatus: React.FC<{ election: Election }> = ({ election }) => {
         <h3 className="font-bold">Voters: {election.voters.length} total votes</h3>
       </div>
     </div>
+  )
+}
+
+/** A Material standard icon button that archives the election, or unarchives an archived one. */
+const ArchiveButton: React.FC<{ election: Election, onArchive: (election: Election, archived: boolean) => void }> = ({ election, onArchive }) => {
+  const label = `${election.isArchived ? "Unarchive" : "Archive"} ${election.name}`
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={election.isArchived ? "Unarchive" : "Archive"}
+      onClick={() => onArchive(election, !election.isArchived)}
+      className="-mt-2 -me-2 shrink-0 size-10 inline-flex items-center justify-center rounded-full text-on-primary-container
+        hover:bg-on-primary-container/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      {election.isArchived
+        ? <ArchiveRestore aria-hidden="true" className="size-5" />
+        : <Archive aria-hidden="true" className="size-5" />}
+    </button>
   )
 }
 

@@ -290,6 +290,21 @@ async function closeElection(electionId: ElectionId): Promise<ElectionWinnersRes
   return response.json();
 }
 
+/** Archives or unarchives an election (administrators only). Returns the updated election. */
+async function postSetElectionArchived(electionId: ElectionId, archived: boolean): Promise<Election> {
+  const response = await fetch(
+    `${BASE_URL}elections/${archived ? 'archive' : 'unarchive'}?electionId=${electionId}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await requireIdToken()}` },
+    }
+  );
+
+  await throwIfNotOk(response);
+
+  return response.json();
+}
+
 // ============ Query Hooks ============
 
 /** How long a saved elections list is shown on a return visit (while it refreshes) before it is dropped. */
@@ -527,3 +542,34 @@ export function useCloseElection() {
   });
 }
 
+/**
+ * Archives or unarchives one of the signed-in user's elections. The elections list changes at once
+ * (and goes back if the call fails), so the card moves between tabs without waiting.
+ */
+export function useSetElectionArchived() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ electionId, archived }: { electionId: ElectionId; archived: boolean }) =>
+      postSetElectionArchived(electionId, archived),
+    onMutate: async ({ electionId, archived }) => {
+      await queryClient.cancelQueries({ queryKey: ['elections'] });
+      const previous = queryClient.getQueriesData<Election[]>({ queryKey: ['elections'] });
+      queryClient.setQueriesData<Election[]>({ queryKey: ['elections'] }, (elections) =>
+        elections?.map((e) => (e.id === electionId ? { ...e, isArchived: archived } : e))
+      );
+      return { previous };
+    },
+    onError: (_error, _variables, context) => {
+      context?.previous.forEach(([key, data]) => queryClient.setQueryData(key, data));
+    },
+    onSuccess: (election) => {
+      queryClient.setQueryData<Election>(['election', election.id], (old) =>
+        old ? { ...old, isArchived: election.isArchived } : old
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['elections'] });
+    },
+  });
+}
