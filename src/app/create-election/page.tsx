@@ -11,7 +11,8 @@ export default function CreateElection() {
   return (
     <ElectionForm
       initial={emptyElectionForm()}
-      submitLabel="Save"
+      title="Create election"
+      submitLabel="Create election"
       isPending={createElectionMutation.isPending}
       error={createElectionMutation.error?.message ?? null}
       onSubmit={(request) => {

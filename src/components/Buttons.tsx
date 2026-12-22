@@ -6,6 +6,8 @@ type ButtonProps = {
   disabled?: boolean;
   className?: string;
   type?: "button" | "submit" | "reset";
+  /** For buttons whose text needs more context when read on its own. */
+  ariaLabel?: string;
 };
 
 export const TextButton: React.FC<ButtonProps> = ({
@@ -14,10 +16,12 @@ export const TextButton: React.FC<ButtonProps> = ({
   disabled = false,
   className = "",
   type = "button",
+  ariaLabel,
 }) => {
   return (
     <button
       type={type}
+      aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
       className={`

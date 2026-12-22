@@ -1,15 +1,13 @@
-import { test, expect, makeElection, openResults, closedResults, ALICE, BOB, CARMEN, DMITRI, CURRENT_USER } from "./support/fixtures";
+import { test, expect, makeElection, openResults, closedResults, ALICE, BOB, CARMEN, DMITRI, CURRENT_USER, electionNameInput, candidateInput, candidateNames, addCandidates } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
 // Closing times are shown and entered in the viewer's time zone; pin it so the text is predictable.
 test.use({ timezoneId: "America/New_York", locale: "en-US" });
 
 const HOUR = 60 * 60 * 1000;
-const candidateNameInputs = (page: Page) => page.getByRole("list", { name: "Candidates" }).getByLabel(/^Candidate \d+ name$/);
-const candidateNames = (page: Page) => candidateNameInputs(page).evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
 const closeSwitch = (page: Page) => page.getByRole("switch", { name: "Close automatically" });
 const closingTime = (page: Page) => page.getByLabel("Closing time");
-const save = (page: Page, name = "Save") => page.getByRole("button", { name, exact: true });
+const save = (page: Page, name = "Create election") => page.getByRole("button", { name, exact: true });
 const chart = (page: Page) => page.locator("figure");
 
 /** A `datetime-local` value for a time, in the pinned New York zone. */
@@ -33,12 +31,10 @@ test.describe("Creating with descriptions and a closing time", () => {
     api.json("GET", "elections/results", mine({ id: "new-1" }));
     await signIn();
     await page.goto("/create-election");
-    await page.getByPlaceholder("Election Name").fill("Board election");
-    for (const name of ["Alice", "Bob"]) {
-      await page.getByPlaceholder("Candidate name").fill(name);
-      await page.getByPlaceholder("Candidate name").press("Enter");
-    }
-    await page.getByLabel("Description for Alice").fill("  Treasurer since 2024 ");
+    await electionNameInput(page).fill("Board election");
+    await addCandidates(page, ["Alice", "Bob"]);
+    await page.getByRole("button", { name: "Add description for Alice" }).click();
+    await page.getByLabel("Description (optional) for Alice").fill("  Treasurer since 2024 ");
 
     // Off by default; turning it on suggests this time tomorrow, on the hour.
     await expect(closeSwitch(page)).toHaveAttribute("aria-checked", "false");
@@ -68,18 +64,15 @@ test.describe("Creating with descriptions and a closing time", () => {
     });
   });
 
-  test("candidate names can be fixed in place, but not left blank or repeated", async ({ page, api }) => {
+  test("candidate names can be fixed in place, but not repeated", async ({ page, api }) => {
     void api;
     await page.goto("/create-election");
-    await page.getByPlaceholder("Election Name").fill("Board election");
-    for (const name of ["Alice", "Bbo"]) {
-      await page.getByPlaceholder("Candidate name").fill(name);
-      await page.getByPlaceholder("Candidate name").press("Enter");
-    }
-    const second = page.getByLabel("Candidate 2 name");
+    await electionNameInput(page).fill("Board election");
+    await addCandidates(page, ["Alice", "Bbo"]);
+    const second = candidateInput(page, 2);
+    // An emptied new row is simply left out.
     await second.fill("");
-    await expect(page.getByText("Every candidate needs a name.")).toBeVisible();
-    await expect(save(page)).toBeDisabled();
+    await expect(save(page)).toBeEnabled();
     await second.fill("Alice");
     await expect(page.getByText("Each candidate needs a different name.")).toBeVisible();
     await expect(save(page)).toBeDisabled();
@@ -132,13 +125,17 @@ test.describe("Editing an election", () => {
     await page.getByRole("link", { name: "Edit" }).click();
 
     await expect(page).toHaveURL(/\/edit-election\?electionId=e1$/);
-    await expect(page.getByPlaceholder("Election Name")).toHaveValue("Bord election");
-    await page.getByPlaceholder("Election Name").fill("Board election");
-    await page.getByLabel("Candidate 2 name").fill("Robert");
-    await page.getByLabel("Description for Carmen").fill("See https://example.com/carmen");
+    await expect(electionNameInput(page)).toHaveValue("Bord election");
+    await electionNameInput(page).fill("Board election");
+    // An existing candidate is only dropped with its Remove button, never by emptying its name.
+    await candidateInput(page, 2).fill("");
+    await expect(page.getByText("Enter a name or remove this candidate.")).toBeVisible();
+    await expect(save(page, "Save changes")).toBeDisabled();
+    await candidateInput(page, 2).fill("Robert");
+    await page.getByRole("button", { name: "Add description for Carmen" }).click();
+    await page.getByLabel("Description (optional) for Carmen").fill("See https://example.com/carmen");
     await page.getByRole("button", { name: "Remove Dmitri" }).click();
-    await page.getByPlaceholder("Candidate name").fill("Eve");
-    await page.getByPlaceholder("Candidate name").press("Enter");
+    await addCandidates(page, ["Eve"]);
     await page.getByLabel("Seats to fill").fill("2");
     await save(page, "Save changes").click();
 
@@ -172,13 +169,13 @@ test.describe("Editing an election", () => {
     await page.getByRole("link", { name: "Change closing time" }).click();
 
     await expect(page.getByText("People have already voted, so only the closing time can change, and voters' names can be hidden.")).toBeVisible();
-    await expect(page.getByPlaceholder("Election Name")).toBeDisabled();
-    await expect(page.getByLabel("Candidate 1 name")).toBeDisabled();
+    await expect(electionNameInput(page)).toBeDisabled();
+    await expect(candidateInput(page, 1)).toBeDisabled();
     await expect(page.getByLabel("Seats to fill")).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Remove Alice" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^(Remove|Add) / })).toHaveCount(0);
     // The one thing that can change comes first, above the locked fields.
     const switchTop = (await closeSwitch(page).boundingBox())!.y;
-    expect(switchTop).toBeLessThan((await page.getByPlaceholder("Election Name").boundingBox())!.y);
+    expect(switchTop).toBeLessThan((await electionNameInput(page).boundingBox())!.y);
 
     await closeSwitch(page).click();
     const closesAt = futureMinute();
@@ -193,7 +190,7 @@ test.describe("Editing an election", () => {
     api.json("POST", "elections/edit", { error: "election_has_votes", message: "People have already voted, so the name, candidates and seats can't change." }, 409);
     await signIn();
     await page.goto("/edit-election?electionId=e1");
-    await page.getByPlaceholder("Election Name").fill("Renamed");
+    await electionNameInput(page).fill("Renamed");
     await save(page, "Save changes").click();
     await expect(page.getByText("People have already voted, so the name, candidates and seats can't change.")).toBeVisible();
     await expect(page).toHaveURL(/\/edit-election/);
@@ -203,7 +200,7 @@ test.describe("Editing an election", () => {
     api.json("GET", "elections/e1", makeElection());
     await page.goto("/edit-election?electionId=e1");
     await expect(page.getByText("Only the election's administrators can edit it.")).toBeVisible();
-    await expect(page.getByPlaceholder("Election Name")).toHaveCount(0);
+    await expect(electionNameInput(page)).toHaveCount(0);
 
     api.json("GET", "elections/e1", makeElection({ administrators: [CURRENT_USER.id], isOpen: false }));
     await signIn();

@@ -198,6 +198,25 @@ export async function signInViaForm(page: Page, email: string, password: string)
   await page.getByRole("button", { name: "Sign In", exact: true }).last().click();
 }
 
+// ============ The election form ============
+
+export const electionNameInput = (page: Page) => page.getByLabel("Election name", { exact: true });
+export const candidateInput = (page: Page, number: number) => page.getByLabel(`Candidate ${number}`, { exact: true });
+const candidateInputs = (page: Page) => page.getByRole("list", { name: "Candidates" }).getByLabel(/^Candidate \d+$/);
+export const candidateNames = (page: Page) => candidateInputs(page).evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+
+/** Types names into the empty candidate rows, adding rows as needed. */
+export async function addCandidates(page: Page, names: string[]) {
+  for (const name of names) {
+    let row = (await candidateNames(page)).indexOf("");
+    if (row === -1) {
+      row = await candidateInputs(page).count();
+      await page.getByRole("button", { name: "Add candidate" }).click();
+    }
+    await candidateInput(page, row + 1).fill(name);
+  }
+}
+
 // ============ Test data ============
 
 const candidate = (id: string, name: string) => ({ id, electionId: "e1", name });
