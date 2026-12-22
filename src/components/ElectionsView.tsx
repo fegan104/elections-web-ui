@@ -8,6 +8,8 @@ import { formatClosingTime } from "@/data/closingTime";
 import { TextButton } from "@/components/Buttons";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { OverflowMenu } from "@/components/OverflowMenu";
+import { RefreshIndicator } from "@/components/RefreshIndicator";
+import useFirebaseUser from "@/data/useFirebaseUser";
 
 /**
  * The signed-in user's elections: the active ones, or with `archived` the ones they put away.
@@ -15,11 +17,18 @@ import { OverflowMenu } from "@/components/OverflowMenu";
  * does for reversible actions.
  */
 export function ElectionsView({ archived }: { archived: boolean }) {
-  const { data, isPending, error } = useCurrentUsersElections()
+  const { status } = useFirebaseUser()
+  const query = useCurrentUsersElections()
+  const { data, isPending, error } = query
 
   if (data) {
     // Possibly last visit's list, refreshing in the background.
-    return <ArchivableElectionList elections={data} archived={archived} />
+    return (
+      <>
+        <RefreshIndicator query={query} waiting={status === "loading"} />
+        <ArchivableElectionList elections={data} archived={archived} />
+      </>
+    )
   } else if (isPending) {
     return <ElectionListSkeleton />
   } else if (error) {

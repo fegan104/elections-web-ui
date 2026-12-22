@@ -8,7 +8,7 @@ import { useCurrentUser, useEditElection, useElection } from "@/data/queries"
 import useFirebaseUser from "@/data/useFirebaseUser"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { Suspense } from "react"
+import { Suspense, useState } from "react"
 
 export default function EditElection() {
   return (
@@ -23,14 +23,18 @@ export default function EditElection() {
  * that, only the closing time.
  */
 function EditElectionScreen() {
-  const { data: election, isPending, error } = useElection()
+  const { data: election, isPending, isStale, fetchStatus, error } = useElection()
+  // The form copies the election once, so start it from the latest version, never a saved one that is
+  // still refreshing: saving that could undo someone's newer changes. Later refreshes leave it alone.
+  const [upToDate, setUpToDate] = useState(false)
+  if (!upToDate && election && !error && !(isStale && fetchStatus !== "idle")) setUpToDate(true)
   const { status } = useFirebaseUser()
   const { data: currentUser, isPending: userPending } = useCurrentUser()
   const router = useRouter()
   const editElectionMutation = useEditElection()
 
-  if (error) return <ErrorMessage>{error.message}</ErrorMessage>
-  if (isPending || status === "loading" || (status === "authenticated" && userPending)) return <CircularProgress />
+  if (error && !upToDate) return <ErrorMessage>{error.message}</ErrorMessage>
+  if (isPending || !election || !upToDate || status === "loading" || (status === "authenticated" && userPending)) return <CircularProgress />
 
   const isAdmin = currentUser != null && (election.administrators ?? []).includes(currentUser.id)
   const resultsHref = `/view-results?electionId=${election.id}`
