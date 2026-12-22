@@ -41,6 +41,7 @@ test.describe("Saved elections while the server wakes up", () => {
     await page.goto("/view-results?electionId=e1");
     await expect(page.getByTestId("turnout-count")).toHaveText("1");
     await expect.poll(() => savedCache(page)).toContain("election-results");
+    await expect.poll(() => savedCache(page)).toContain("current-user");
 
     const release = coldStart(api, "elections/results", closedResults(mine));
     const releaseUser = coldStart(api, "users/authenticated", CURRENT_USER);
