@@ -18,6 +18,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Clock, EyeOff, Link2, Lock, Mai
 import { Tab, Tabs } from "@/components/Tabs";
 import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
 import { GuestInvites } from "@/components/GuestInvites";
+import { RefreshIndicator } from "@/components/RefreshIndicator";
 
 export default function ViewResults() {
 
@@ -35,10 +36,11 @@ function ViewResultsScreen() {
   const isAdminOf = (data: ElectionWinnersResponse | undefined) => data != null && currentUser != null &&
     (data.election.administrators ?? []).includes(currentUser.id)
   // Administrators watch turnout climb while the election is open.
-  const { data: response, isPending, error, refetch } = useElectionResults({
+  const query = useElectionResults({
     pollMs: TURNOUT_POLL_MS,
     shouldPoll: (data) => isAdminOf(data) && data!.election.isOpen,
   })
+  const { data: response, isPending, error, refetch } = query
   useRefetchAtClosingTime(response?.election, refetch)
   const closeElectionMutation = useCloseElection()
 
@@ -52,7 +54,8 @@ function ViewResultsScreen() {
   return (
     <div>
       {isPending ? <CircularProgress /> : <></>}
-      {error ? (<ErrorMessage> {error.message} </ErrorMessage>) : <></>}
+      <RefreshIndicator query={query} />
+      {error && response == null ? (<ErrorMessage> {error.message} </ErrorMessage>) : <></>}
       {response != null ? (
         <ElectionResults
           data={response}

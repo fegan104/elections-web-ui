@@ -307,11 +307,17 @@ async function postSetElectionArchived(electionId: ElectionId, archived: boolean
 
 // ============ Query Hooks ============
 
-/** How long a saved elections list is shown on a return visit (while it refreshes) before it is dropped. */
-export const ELECTIONS_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+/** How long saved data is shown on a return visit (while it refreshes) before it is dropped. */
+export const SAVED_QUERY_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
-/** Query roots saved to localStorage between visits (see QueryProvider). Keyed by uid. */
-export const PERSISTED_QUERY_ROOTS = ['elections'];
+/** Query roots saved between visits that can change, so they are always refreshed on the next one. */
+export const REFRESHED_QUERY_ROOTS = ['elections', 'election', 'election-results'];
+
+/**
+ * Query roots saved to localStorage between visits while signed in (see QueryProvider), so a page
+ * opened before shows straight away even when the API is slow to wake up.
+ */
+export const SAVED_QUERY_ROOTS = [...REFRESHED_QUERY_ROOTS, 'current-user'];
 
 /** Query roots holding the signed-in user's own data, dropped when nobody is signed in. */
 export const SIGNED_IN_QUERY_ROOTS = ['elections', 'current-user'];
@@ -333,19 +339,21 @@ export function useCurrentUsersElections() {
       return fetchCurrentUsersElections(idToken);
     },
     enabled: status !== 'loading',
-    gcTime: ELECTIONS_CACHE_MAX_AGE,
   });
 }
 
 /**
  * The signed-in person's account in the elections API (its id is what elections list as voters and
- * administrators). Null while signed out.
+ * administrators). Undefined while signed out. While Firebase restores the session, this is the
+ * account saved on the last visit, as in useCurrentUsersElections.
  */
 export function useCurrentUser() {
   const { status, user } = useFirebaseUser();
+  const hintUid = useAuthHintUid();
+  const uid = status === 'loading' ? hintUid : user?.uid;
 
   return useQuery({
-    queryKey: ['current-user', user?.uid],
+    queryKey: ['current-user', uid ?? undefined],
     queryFn: async () => {
       const idToken = await user!.getIdToken();
       return fetchCurrentUser(idToken);
@@ -358,6 +366,7 @@ export function useCurrentUser() {
 
 export function useElection() {
   const queryParam = useQueryElectionId();
+  const queryClient = useQueryClient();
 
   return useQuery({
     queryKey: ['election', queryParam.data],
@@ -367,6 +376,12 @@ export function useElection() {
       }
       return fetchElection(queryParam.data);
     },
+    // Not opened before, but maybe in the signed-in user's list: show that copy while this loads.
+    placeholderData: () =>
+      queryClient
+        .getQueriesData<Election[]>({ queryKey: ['elections'] })
+        .flatMap(([, elections]) => elections ?? [])
+        .find((election) => election.id === queryParam.data),
     // Run even without an id so a bad link surfaces an error instead of loading forever.
     enabled: !queryParam.isLoading,
     retry: queryParam.data != null ? 3 : false,

@@ -31,6 +31,7 @@ import { analyticsEvents } from "@/data/firebaseClient";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Check, UserRound, X } from "lucide-react";
 import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
+import { RefreshIndicator } from "@/components/RefreshIndicator";
 
 export default function Vote() {
   return (
@@ -41,13 +42,16 @@ export default function Vote() {
 }
 
 function VoteScreen() {
-  const { data: election, isPending, error } = useElection()
+  const electionQuery = useElection()
+  const { data: election, isPending, error } = electionQuery
   const sendVoteMutation = useSendVote()
   const { status } = useFirebaseUser()
   const { data: currentUser } = useCurrentUser()
   const guestCode = useGuestCode()
   const guestQuery = useGuestVoterStatus(election?.id)
-  const [items, setItems] = useState<ElectionCandidate[]>([]);
+  const [picked, setItems] = useState<ElectionCandidate[]>([]);
+  // The ballot can be started on a saved copy of the election, so follow any edits the refresh brings.
+  const items = picked.flatMap(p => election?.candidates.find(c => c.id === p.id) ?? [])
   const [submitted, setSubmitted] = useState(false)
   const [reviewing, setReviewing] = useState(false)
 
@@ -118,7 +122,7 @@ function VoteScreen() {
     return (<CircularProgress />)
   }
 
-  if (error) {
+  if (error && !election) {
     return (
       <div>
         <h3 className="flex justify-center">We can&apos;t find that election 🤔</h3>
@@ -166,7 +170,7 @@ function VoteScreen() {
 
   const hasVoted = errorCode === "already_voted" || (guestCode
     ? guestQuery.data?.hasVoted === true
-    : status === "authenticated" && currentUser != null && election.voters.includes(currentUser.id))
+    : currentUser != null && election.voters.includes(currentUser.id))
   if (hasVoted) {
     return (
       <VoteMessage
@@ -182,6 +186,7 @@ function VoteScreen() {
 
   return (
     <div className="space-y-4">
+      <RefreshIndicator query={electionQuery} />
       <div className="text-center space-y-1">
         <h1 className="text-xl font-bold">{election.name}</h1>
         {guestLabel ? (

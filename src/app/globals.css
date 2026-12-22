@@ -87,3 +87,32 @@ html:not([data-auth="signed-in"]) .signed-in-only,
 html[data-auth="signed-in"] .signed-out-only {
   display: none;
 }
+
+/* The background-refresh bar (RefreshIndicator). It waits a moment, so quick refreshes don't flash it. */
+.refresh-bar {
+  animation: refresh-bar-appear 200ms ease-out 300ms backwards;
+}
+
+.refresh-bar-indicator {
+  animation: refresh-bar-slide 1.5s ease-in-out infinite;
+}
+
+@keyframes refresh-bar-appear {
+  from { opacity: 0; }
+}
+
+@keyframes refresh-bar-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .refresh-bar-indicator {
+    width: 100%;
+    animation: refresh-bar-pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes refresh-bar-pulse {
+    50% { opacity: 0.4; }
+  }
+}
