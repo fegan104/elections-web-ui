@@ -1,6 +1,7 @@
 export type ElectionId = string
 export type UserId = string
 export type CandidateId = string
+export type PhotoId = string
 
 export interface Election {
   id: ElectionId;
@@ -29,6 +30,8 @@ export interface ElectionCandidate {
   name: string;
   /** A short blurb or link shown to voters. */
   description?: string | null;
+  /** An uploaded photo (see photoUrl). */
+  photoId?: PhotoId | null;
 }
 
 export interface ElectionUser {

@@ -1,7 +1,11 @@
 "use client";
 import React, { useState, useEffect } from "react";
 import { updateProfile, updateEmail, updatePassword } from "firebase/auth";
-import useFirebaseUser from "@/data/useFirebaseUser";
+import useFirebaseUser, { announceUserChange } from "@/data/useFirebaseUser";
+import { useSetProfilePhoto } from "@/data/queries";
+import { Avatar } from "@/components/Avatar";
+import { PhotoPicker } from "@/components/PhotoPicker";
+import { UserCircle } from "lucide-react";
 import CircularProgress from "@/components/CircularProgress";
 import { Card } from "@/components/Card";
 import { TextInput } from "@/components/TextInput";
@@ -9,20 +13,12 @@ import { TonalButton } from "@/components/Buttons";
 
 const EditProfilePage = () => {
   const { status, user } = useFirebaseUser();
+  const setProfilePhoto = useSetProfilePhoto();
 
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
-  const [photoURL, setPhotoURL] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (user) {
-      setDisplayName(user.displayName || "");
-      setEmail(user.email || "");
-      setPhotoURL(user.photoURL || "");
-    }
-  }, [user]);
 
   useEffect(() => {
     if (user) {
@@ -36,16 +32,9 @@ const EditProfilePage = () => {
 
     setMessage(null);
     try {
-      const profileUpdates: { displayName?: string; photoURL?: string } = {};
       if (displayName !== user.displayName) {
-        profileUpdates.displayName = displayName;
-      }
-      if (photoURL !== user.photoURL) {
-        profileUpdates.photoURL = photoURL;
-      }
-
-      if (Object.keys(profileUpdates).length > 0) {
-        await updateProfile(user, profileUpdates);
+        await updateProfile(user, { displayName });
+        announceUserChange();
       }
       if (email !== user.email) {
         await updateEmail(user, email);
@@ -85,6 +74,21 @@ const EditProfilePage = () => {
           </div>
         )}
 
+        {/* Saved as soon as it's picked, unlike the fields below. */}
+        <PhotoPicker
+          avatar={
+            <Avatar
+              src={user.photoURL}
+              alt="Your profile photo"
+              className="size-20"
+              fallback={<UserCircle strokeWidth={1.25} aria-hidden="true" className="size-20 text-on-surface-variant" />}
+            />
+          }
+          hasPhoto={Boolean(user.photoURL)}
+          onPick={(photo) => setProfilePhoto.mutateAsync(photo)}
+          onRemove={() => setProfilePhoto.mutateAsync(null)}
+        />
+
         <TextInput
           value={displayName}
           onChange={setDisplayName}
@@ -96,13 +100,6 @@ const EditProfilePage = () => {
           value={email}
           onChange={setEmail}
           label="Email"
-        />
-
-        <TextInput
-          type="url"
-          value={photoURL}
-          onChange={setPhotoURL}
-          label="Photo URL"
         />
 
         <TextInput

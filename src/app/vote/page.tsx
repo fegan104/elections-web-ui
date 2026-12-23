@@ -22,6 +22,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import CircularProgress from "@/components/CircularProgress";
 import { ElectionCandidate, ElectionId } from "@/data/model/models";
+import { anyHasPhoto, CandidateAvatar } from "@/components/Avatar";
 import { CandidateDescription } from "@/components/CandidateDescription";
 import { ApiError, useCurrentUser, useElection, useGuestCode, useGuestVoterStatus, useSendVote } from "@/data/queries";
 import { TextButton, TonalButton } from "@/components/Buttons";
@@ -182,6 +183,7 @@ function VoteScreen() {
     )
   }
 
+  const showPhotos = anyHasPhoto(election.candidates)
   const canVote = guestCode != null || status === 'authenticated'
 
   return (
@@ -210,6 +212,7 @@ function VoteScreen() {
             sensors={sensors}
             handleDragEnd={handleDragEnd}
             items={items}
+            showPhotos={showPhotos}
             removeSelecteditem={removeSelecteditem}
             moveItem={moveItem}
             canVote={canVote}
@@ -231,6 +234,7 @@ function VoteScreen() {
       <BallotReviewDialog
         open={reviewing}
         ranked={items}
+        showPhotos={showPhotos}
         unranked={election.candidates.filter(c => !items.some(it => it.id === c.id))}
         onCancel={() => setReviewing(false)}
         onConfirm={castVote}
@@ -243,10 +247,11 @@ function VoteScreen() {
  * A Material 3 dialog that shows the ballot as it will be counted before it is sent: the ranking in
  * order and the candidates left unranked.
  */
-function BallotReviewDialog({ open, ranked, unranked, onCancel, onConfirm }: {
+function BallotReviewDialog({ open, ranked, unranked, showPhotos, onCancel, onConfirm }: {
   open: boolean,
   ranked: ElectionCandidate[],
   unranked: ElectionCandidate[],
+  showPhotos: boolean,
   onCancel: () => void,
   onConfirm: () => void,
 }) {
@@ -276,6 +281,7 @@ function BallotReviewDialog({ open, ranked, unranked, onCancel, onConfirm }: {
           {ranked.map((c, index) => (
             <li key={c.id} className="flex items-center gap-3">
               <span className="inline-flex items-center justify-center size-6 shrink-0 rounded-full bg-primary text-on-primary text-xs font-bold" aria-hidden="true">{index + 1}</span>
+              {showPhotos ? <CandidateAvatar name={c.name} photoId={c.photoId} className="size-8 text-sm" /> : <></>}
               <span className="break-words min-w-0"><span className="sr-only">{ordinal(index + 1)} choice: </span>{c.name}</span>
             </li>
           ))}
@@ -321,6 +327,7 @@ function BallotCard({
   sensors,
   handleDragEnd,
   items,
+  showPhotos,
   removeSelecteditem,
   moveItem,
   canVote,
@@ -332,6 +339,7 @@ function BallotCard({
   sensors: SensorDescriptor<SensorOptions>[],
   handleDragEnd: (event: DragEndEvent) => void,
   items: ElectionCandidate[],
+  showPhotos: boolean,
   removeSelecteditem: (id: string) => void,
   moveItem: (index: number, offset: number) => void,
   canVote: boolean,
@@ -353,6 +361,7 @@ function BallotCard({
                 <SortableItem
                   key={c.id}
                   candidate={c}
+                  showPhoto={showPhotos}
                   rank={index + 1}
                   isFirst={index === 0}
                   isLast={index === items.length - 1}
@@ -397,6 +406,7 @@ function CandidateNamesCard({ candidates, items, onToggle }: {
   items: ElectionCandidate[],
   onToggle: (item: ElectionCandidate) => void,
 }) {
+  const showPhotos = anyHasPhoto(candidates)
   return <div className="w-full md:w-[256px]">
     <Card className="flex-col space-y-2 w-full">
       <h4>Available Candidates</h4>
@@ -412,6 +422,7 @@ function CandidateNamesCard({ candidates, items, onToggle }: {
                 onClick={() => onToggle(item)}
                 className={`w-full flex items-center gap-2 text-left px-2 py-2 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected ? "bg-tertiary-container text-on-tertiary-container" : "hover:bg-surface-container"}`}
               >
+                {showPhotos ? <CandidateAvatar name={item.name} photoId={item.photoId} /> : <></>}
                 <span className="flex-1 break-words min-w-0">{item.name}</span>
                 {selected ? (
                   <span className="text-xs font-bold flex items-center gap-1"><Check size={14} aria-hidden="true" />#{rank}</span>
@@ -427,8 +438,9 @@ function CandidateNamesCard({ candidates, items, onToggle }: {
   </div>;
 }
 
-function SortableItem({ candidate, rank, isFirst, isLast, onRemove, onMoveUp, onMoveDown }: {
+function SortableItem({ candidate, showPhoto, rank, isFirst, isLast, onRemove, onMoveUp, onMoveDown }: {
   candidate: ElectionCandidate,
+  showPhoto: boolean,
   rank: number,
   isFirst: boolean,
   isLast: boolean,
@@ -452,7 +464,15 @@ function SortableItem({ candidate, rank, isFirst, isLast, onRemove, onMoveUp, on
         style={{ touchAction: "none" }}
         className="flex flex-1 items-center gap-2 p-1 cursor-grab min-w-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <span className="inline-flex items-center justify-center size-6 shrink-0 rounded-full bg-primary text-on-primary text-xs font-bold" aria-hidden="true">{rank}</span>
+        {showPhoto ? (
+          // The rank sits on the photo, so names keep the same room as without photos.
+          <span className="relative shrink-0">
+            <CandidateAvatar name={candidate.name} photoId={candidate.photoId} className="size-9" />
+            <span className="absolute -bottom-1 -right-1 inline-flex items-center justify-center size-5 rounded-full bg-primary text-on-primary text-xs font-bold ring-2 ring-surface-container-high" aria-hidden="true">{rank}</span>
+          </span>
+        ) : (
+          <span className="inline-flex items-center justify-center size-6 shrink-0 rounded-full bg-primary text-on-primary text-xs font-bold" aria-hidden="true">{rank}</span>
+        )}
         <span className="flex-1 break-words min-w-0">{candidate.name}</span>
       </span>
       <IconButton label={`Move ${candidate.name} up`} onClick={onMoveUp} disabled={isFirst}><ArrowUp size={16} /></IconButton>

@@ -6,6 +6,7 @@ import { auth, signOut } from "@/data/firebaseClient"
 import { TextButton, TonalButton } from "@/components/Buttons";
 import { Archive, PlusCircle, UserCircle, Vote } from "lucide-react";
 import Link from "next/link";
+import { Avatar } from "@/components/Avatar";
 import { QueryProvider } from "@/components/QueryProvider";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { AUTH_HINT_SCRIPT } from "@/data/authHint";
@@ -110,10 +111,12 @@ const TopAppBar = () => {
             Sign Out
           </TonalButton>
           <Link href="/profile">
-            {user?.photoURL ?
-              (<img src={user.photoURL} alt={user.displayName ?? undefined} className="ring-1 size-10 rounded-full" />) :
-              (<UserCircle aria-label={user?.displayName ?? "Profile"} className="size-10 rounded-full" />)
-            }
+            <Avatar
+              src={user?.photoURL ?? null}
+              alt={user?.displayName || "Profile"}
+              className="ring-1 size-10"
+              fallback={<UserCircle aria-label={user?.displayName || "Profile"} className="size-10 rounded-full" />}
+            />
           </Link>
         </div>
       )}

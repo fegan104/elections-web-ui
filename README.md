@@ -22,6 +22,8 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 When developing the API urls are automatically set by .env files to point to `localhost:8080`. The easiest way to configure a local elections-api server is by following the [Docker configuration guide](https://github.com/fegan104/elections-api).
 
+Photos load straight from the storage bucket in `NEXT_PUBLIC_PHOTOS_URL`, which must match the API's `PHOTOS_BUCKET`.
+
 ## UI Tests
 
 UI tests live in `ui-tests/` and use [Playwright](https://playwright.dev). They run against the production static build, with the elections API and Firebase Auth mocked in the browser, so no backend or network is needed.

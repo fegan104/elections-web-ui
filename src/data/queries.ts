@@ -1,7 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, GuestVoter, GuestVoterStatus, GuestInvitee } from '@/data/model/models';
+import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, PhotoId, GuestVoter, GuestVoterStatus, GuestInvitee } from '@/data/model/models';
 import { auth, createUserWithEmailAndPassword } from './firebaseClient';
-import useFirebaseUser, { useAuthHintUid } from './useFirebaseUser';
+import useFirebaseUser, { announceUserChange, useAuthHintUid } from './useFirebaseUser';
+import { photoUrl } from './photos';
+import { updateProfile } from 'firebase/auth';
 import { useQueryElectionId } from './useQueryParams';
 import { useSearchParams } from 'next/navigation';
 
@@ -15,6 +17,8 @@ export interface CandidateInput {
   id?: string;
   name: string;
   description?: string | null;
+  /** From useUploadPhoto. */
+  photoId?: PhotoId;
 }
 
 export interface CreateElectionRequest {
@@ -181,6 +185,37 @@ async function requireIdToken(): Promise<string> {
     throw new Error('You must be signed in to complete that action.');
   }
   return idToken;
+}
+
+/** Uploads a photo to `path`: `photos` for a candidate's, `users/photo` for the person's own. */
+async function postPhoto(path: 'photos' | 'users/photo', photo: Blob): Promise<PhotoId> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': photo.type, Authorization: `Bearer ${await requireIdToken()}` },
+    body: photo,
+  });
+
+  await throwIfNotOk(response);
+
+  return (await response.json()).id;
+}
+
+/** Uploads a photo and shows it as the signed-in person's profile photo. */
+async function saveProfilePhoto(photo: Blob): Promise<void> {
+  const id = await postPhoto('users/photo', photo);
+  await updateProfile(auth.currentUser!, { photoURL: photoUrl(id) });
+}
+
+async function removeProfilePhoto(): Promise<void> {
+  const response = await fetch(`${BASE_URL}users/photo`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${await requireIdToken()}` },
+  });
+
+  await throwIfNotOk(response);
+
+  // An empty string clears it.
+  await updateProfile(auth.currentUser!, { photoURL: '' });
 }
 
 /**
@@ -505,6 +540,19 @@ export function useCreateElection() {
       // Invalidate the elections list so it refetches
       queryClient.invalidateQueries({ queryKey: ['elections'] });
     },
+  });
+}
+
+/** Uploads a photo that can then be given to a candidate by its id. */
+export function useUploadPhoto() {
+  return useMutation({ mutationFn: (photo: Blob) => postPhoto('photos', photo) });
+}
+
+/** Saves a new profile photo, or removes the current one when given null. */
+export function useSetProfilePhoto() {
+  return useMutation({
+    mutationFn: (photo: Blob | null) => photo ? saveProfilePhoto(photo) : removeProfilePhoto(),
+    onSuccess: announceUserChange,
   });
 }
 
