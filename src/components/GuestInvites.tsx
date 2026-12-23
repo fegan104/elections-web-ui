@@ -1,4 +1,5 @@
 "use client"
+import { dialogClass, useDialog } from "@/components/Dialog"
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { ClipboardPaste, Check, Link2, Mail, Plus, Send, Trash2, X } from "lucide-react";
 import { FilledButton, TextButton, TonalButton } from "@/components/Buttons";
@@ -384,19 +385,6 @@ function PasteEmailsDialog({ open, taken, onClose, onAdd }: {
     </dialog>
   )
 }
-
-const dialogClass = "m-auto w-[calc(100%-48px)] max-w-[480px] rounded-[28px] bg-surface-container-high text-on-surface p-0 backdrop:bg-black/40"
-
-/** Opens and closes a native modal `<dialog>` to match [open]. */
-function useDialog(ref: React.RefObject<HTMLDialogElement | null>, open: boolean) {
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
-  }, [ref, open])
-}
-
 
 /** Voted, or for a guest who hasn't: whether their email went out. */
 function GuestStatus({ guest }: { guest: GuestVoter }) {

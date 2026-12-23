@@ -1,4 +1,4 @@
-import { test, expect, openResults, CURRENT_USER, electionNameInput, candidateInput, candidateNames, addCandidates } from "./support/fixtures";
+import { test, expect, openResults, CURRENT_USER, electionNameInput, candidateNames, candidateDialog, addCandidates, editCandidate } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
 const save = (page: Page) => page.getByRole("button", { name: "Create election", exact: true });
@@ -14,7 +14,7 @@ test.describe("Create election", () => {
     await electionNameInput(page).fill("Board election");
     await expect(save(page)).toBeDisabled();
     await expect(page.getByText("Add a candidate to continue.")).toBeVisible();
-    await candidateInput(page, 1).fill("Alice");
+    await addCandidates(page, ["Alice"]);
     await expect(save(page)).toBeEnabled();
     await expect(page.getByText(/to continue\.$/)).toHaveCount(0);
     await electionNameInput(page).fill("");
@@ -22,59 +22,88 @@ test.describe("Create election", () => {
     await expect(page.getByText("Add an election name to continue.")).toBeVisible();
   });
 
-  test("starts with two empty candidate rows, and Enter moves down them, adding rows at the end", async ({ page, api }) => {
+  test("several candidates can be added without leaving the dialog, using the keyboard or Add another", async ({ page, api }) => {
     void api;
     await page.goto("/create-election");
-    await expect.poll(() => candidateNames(page)).toEqual(["", ""]);
-    await candidateInput(page, 1).fill("Alice");
-    const row = (await candidateInput(page, 1).boundingBox())!;
-    await page.keyboard.press("Enter");
-    await expect(candidateInput(page, 2)).toBeFocused();
-    // A filled-in row stays the same field in the same place.
-    expect(await candidateInput(page, 1).boundingBox()).toEqual(row);
-    // Enter on the empty last row doesn't pile up more empty rows, or submit the form.
-    await page.keyboard.press("Enter");
-    await expect.poll(() => candidateNames(page)).toEqual(["Alice", ""]);
+    await expect(page.getByText("No candidates yet.")).toBeVisible();
+    const add = page.getByRole("button", { name: "Add candidate" });
+    await add.click();
+    const dialog = candidateDialog(page);
+    const name = dialog.getByLabel("Name");
+    await expect(name).toBeFocused();
+    await name.fill(" Alice ");
+    await dialog.getByLabel("Description (optional)").fill("Chair since 2020\nand treasurer");
+    await dialog.getByRole("button", { name: "Add another" }).click();
+    await expect(dialog.getByText("Alice added.")).toBeVisible();
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("");
+    await expect(dialog.getByLabel("Description (optional)")).toHaveValue("");
+    // Enter adds and closes, without submitting the election, and leaves focus ready for the next one.
     await page.keyboard.type("Bob");
     await page.keyboard.press("Enter");
-    await expect(candidateInput(page, 3)).toBeFocused();
-    await page.keyboard.type("Carmen");
-    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob", "Carmen"]);
+    await expect(dialog).toBeHidden();
+    await expect(add).toBeFocused();
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob"]);
+    await expect(page.getByText("Chair since 2020 and treasurer")).toBeVisible();
     await expect(page).toHaveURL(/\/create-election/);
   });
 
-  test("Add candidate adds an empty row, and rows can be removed down to the last one", async ({ page, api }) => {
+  test("the dialog refuses blank and repeated names, and Cancel or Escape changes nothing", async ({ page, api }) => {
     void api;
     await page.goto("/create-election");
-    await addCandidates(page, ["Alice", "Bob"]);
+    await addCandidates(page, ["Alice"]);
     await page.getByRole("button", { name: "Add candidate" }).click();
-    await expect(candidateInput(page, 3)).toBeFocused();
-    await page.getByRole("button", { name: "Remove candidate 3" }).click();
-    await expect(candidateInput(page, 2)).toBeFocused();
-    const width = (await candidateInput(page, 1).boundingBox())!.width;
-    await page.getByRole("button", { name: "Remove Alice" }).click();
-    await expect.poll(() => candidateNames(page)).toEqual(["Bob"]);
-    await expect(candidateInput(page, 1)).toBeFocused();
-    await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
-    expect((await candidateInput(page, 1).boundingBox())!.width).toBe(width);
+    const dialog = candidateDialog(page);
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(dialog.getByText("Enter a name.")).toBeVisible();
+    await dialog.getByLabel("Name").fill("Alice");
+    await expect(dialog.getByText("Enter a name.")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Add another" }).click();
+    await expect(dialog.getByText("Each candidate needs a different name.")).toBeVisible();
+    await dialog.getByLabel("Name").fill("Bob");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+
+    await page.getByRole("button", { name: "Edit Alice" }).click();
+    await candidateDialog(page, "Edit candidate").getByLabel("Name").fill("Someone else");
+    await page.keyboard.press("Escape");
+    await expect(candidateDialog(page, "Edit candidate")).toBeHidden();
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice"]);
   });
 
-  test("a description is opened with a button, and needs a name", async ({ page, api }) => {
+  test("a candidate can be renamed and given a description after adding", async ({ page, api }) => {
     void api;
     await page.goto("/create-election");
-    await electionNameInput(page).fill("Board election");
-    await addCandidates(page, ["Alice"]);
-    await expect(page.getByLabel(/^Description/)).toHaveCount(0);
-    await page.getByRole("button", { name: "Add description for candidate 2" }).click();
-    const description = page.getByLabel("Description (optional) for candidate 2");
-    await expect(description).toBeFocused();
-    await expect(save(page)).toBeEnabled();
-    await description.fill("Chair since 2020\nand treasurer");
-    await expect(description).toHaveValue("Chair since 2020 and treasurer");
-    await expect(page.getByText("Enter a name or remove this candidate.")).toBeVisible();
-    await expect(save(page)).toBeDisabled();
-    await candidateInput(page, 2).fill("Bob");
-    await expect(save(page)).toBeEnabled();
+    await addCandidates(page, ["Alice", "Bbo"]);
+    await editCandidate(page, "Bbo", { name: "Bob", description: "Runs the community garden" });
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob"]);
+    await expect(page.getByText("Runs the community garden")).toBeVisible();
+    // Saving under its own name isn't a repeat.
+    await editCandidate(page, "Bob", { description: "" });
+    await expect(page.getByText("Runs the community garden")).toHaveCount(0);
+  });
+
+  test("candidates are removed from their row or the dialog, and Undo puts them back in place", async ({ page, api }) => {
+    void api;
+    await page.goto("/create-election");
+    await addCandidates(page, ["Alice", "Bob", "Carmen"]);
+    await editCandidate(page, "Bob", { description: "Treasurer" });
+    await page.getByRole("button", { name: "Remove Bob" }).click();
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Carmen"]);
+    await expect(page.getByRole("button", { name: "Edit Carmen" })).toBeFocused();
+    await page.getByRole("status").filter({ hasText: 'Removed "Bob"' }).getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob", "Carmen"]);
+    await expect(page.getByText("Treasurer")).toBeVisible();
+
+    await page.getByRole("button", { name: "Edit Carmen" }).click();
+    await candidateDialog(page, "Edit candidate").getByRole("button", { name: "Remove" }).click();
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob"]);
+    // Adding someone ends the chance to undo, so the same name can't end up on the list twice.
+    await addCandidates(page, ["Carmen"]);
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    for (const name of ["Alice", "Bob", "Carmen"]) await page.getByRole("button", { name: `Remove ${name}` }).click();
+    await expect(page.getByText("No candidates yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add candidate" })).toBeFocused();
   });
 
   test("seats default to 1 and must not exceed the number of candidates", async ({ page, api }) => {

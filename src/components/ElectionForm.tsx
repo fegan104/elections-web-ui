@@ -1,24 +1,14 @@
 "use client"
-import { FilledButton, TextButton, TonalButton } from "@/components/Buttons"
+import { FilledButton } from "@/components/Buttons"
 import { Card } from "@/components/Card"
-import { OutlinedField, OutlinedTextArea } from "@/components/OutlinedField"
+import { CandidateDetails, CandidateDialog, CandidateDraft, CandidateList } from "@/components/CandidateList"
+import { OutlinedField } from "@/components/OutlinedField"
+import { Snackbar } from "@/components/Snackbar"
 import { ErrorMessage } from "@/components/ErrorMessage"
 import { CreateElectionRequest } from "@/data/queries"
 import { Election } from "@/data/model/models"
 import { fromDateTimeLocal, suggestedClosingTime, toDateTimeLocal } from "@/data/closingTime"
-import { Plus, X } from "lucide-react"
-import { KeyboardEvent, ReactNode, useEffect, useId, useRef, useState } from "react"
-
-/** Longest candidate description the API accepts. */
-export const MAX_DESCRIPTION_LENGTH = 280
-
-/** A candidate row in the form. `id` is set for candidates that already exist (when editing). */
-export interface CandidateDraft {
-  key: string
-  id?: string
-  name: string
-  description: string
-}
+import { ReactNode, useEffect, useId, useRef, useState } from "react"
 
 export interface ElectionFormValues {
   name: string
@@ -35,15 +25,9 @@ export interface ElectionFormValues {
 
 let nextKey = 0
 const newKey = () => `candidate-${nextKey++}`
-const blankCandidate = (): CandidateDraft => ({ key: newKey(), name: "", description: "" })
 
-/** An untouched row. It's left out of the election, so spare empty rows don't get in the way. */
-const isBlank = (candidate: CandidateDraft) =>
-  candidate.id === undefined && candidate.name.trim() === "" && candidate.description.trim() === ""
-
-/** Starts with two empty candidate rows, so it's clear where names go and that there can be several. */
 export function emptyElectionForm(): ElectionFormValues {
-  return { name: "", candidates: [blankCandidate(), blankCandidate()], seats: "1", closesAutomatically: false, closesAt: "", isPrivate: false, showVoters: true }
+  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", isPrivate: false, showVoters: true }
 }
 
 /** The form's starting values for editing an existing election. */
@@ -83,8 +67,13 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
   const [values, setValues] = useState(initial)
   const update = (patch: Partial<ElectionFormValues>) => setValues((current) => ({ ...current, ...patch }))
 
-  const candidates = values.candidates.filter((candidate) => !isBlank(candidate))
-  const candidateErrors = candidateErrorsFor(candidates)
+  const candidates = values.candidates
+  /** The candidate dialog: "new" while adding, a candidate's key while editing it, null while closed. */
+  const [dialog, setDialog] = useState<string | null>(null)
+  const editing = candidates.find((candidate) => candidate.key === dialog) ?? null
+  /** The last candidate removed, while it can still be put back. */
+  const [removed, setRemoved] = useState<{ candidate: CandidateDraft, index: number } | null>(null)
+
   const seatsError = seatsErrorFor(values.seats, candidates.length)
   const seatsAreValid = seatsError === null && Number(values.seats) <= candidates.length
   const closingTime = values.closesAutomatically ? fromDateTimeLocal(values.closesAt) : null
@@ -92,8 +81,46 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
     ? "Pick a time in the future."
     : null
 
-  const canSubmit = values.name.trim() !== "" && candidates.length > 0 && candidateErrors.size === 0 &&
-    seatsAreValid && closingError === null && !isPending
+  const canSubmit = values.name.trim() !== "" && candidates.length > 0 && seatsAreValid && closingError === null && !isPending
+
+  const openDialog = (target: string) => {
+    setRemoved(null)
+    setDialog(target)
+  }
+
+  const saveCandidate = (details: CandidateDetails) => {
+    if (editing) update({ candidates: candidates.map((c) => c.key === editing.key ? { ...c, ...details } : c) })
+    else update({ candidates: [...candidates, { key: newKey(), ...details }] })
+  }
+
+  const candidateSection = useRef<HTMLElement>(null)
+  /** Where the last removed row was, until focus has moved off it. */
+  const focusAfterRemoving = useRef<number | null>(null)
+
+  const removeCandidate = (key: string) => {
+    const index = candidates.findIndex((candidate) => candidate.key === key)
+    if (index === -1) return
+    setDialog(null)
+    setRemoved({ candidate: candidates[index], index })
+    focusAfterRemoving.current = index
+    update({ candidates: candidates.filter((candidate) => candidate.key !== key) })
+  }
+
+  const undoRemove = () => {
+    if (!removed) return
+    update({ candidates: [...candidates.slice(0, removed.index), removed.candidate, ...candidates.slice(removed.index)] })
+    setRemoved(null)
+  }
+
+  // The removed row had focus, so move it to the row that took its place, or to Add candidate.
+  useEffect(() => {
+    if (focusAfterRemoving.current === null) return
+    const rows = candidateSection.current?.querySelectorAll("li") ?? []
+    const row = rows[Math.min(focusAfterRemoving.current, rows.length - 1)]
+    const button = (row ?? candidateSection.current)?.querySelector("button")
+    button?.focus()
+    focusAfterRemoving.current = null
+  }, [candidates])
 
   const submit = () => {
     if (!canSubmit) return
@@ -101,8 +128,8 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
       name: values.name.trim(),
       candidates: candidates.map((candidate) => ({
         ...(candidate.id ? { id: candidate.id } : {}),
-        name: candidate.name.trim(),
-        description: candidate.description.trim() || null,
+        name: candidate.name,
+        description: candidate.description || null,
       })),
       numWinners: Number(values.seats),
       closesAt: closingTime,
@@ -156,10 +183,12 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
             />
 
             <CandidateList
-              candidates={values.candidates}
-              onChange={(next) => update({ candidates: next })}
-              errors={candidateErrors}
+              ref={candidateSection}
+              candidates={candidates}
               locked={detailsLocked}
+              onAdd={() => openDialog("new")}
+              onEdit={openDialog}
+              onRemove={removeCandidate}
             />
 
             <section className="space-y-6 border-t border-outline-variant pt-6">
@@ -193,6 +222,23 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
           {error ? <ErrorMessage>{error}</ErrorMessage> : <></>}
         </form>
       </Card>
+
+      {/* Outside the form above: the dialog has a form of its own. */}
+      <CandidateDialog
+        target={dialog === "new" ? "new" : editing}
+        takenNames={candidates.filter((candidate) => candidate !== editing).map((candidate) => candidate.name)}
+        onSave={saveCandidate}
+        onRemove={() => { if (editing) removeCandidate(editing.key) }}
+        onClose={() => setDialog(null)}
+      />
+      {removed ? (
+        <Snackbar
+          event={removed}
+          message={`Removed "${removed.candidate.name}"`}
+          onUndo={undoRemove}
+          onDismiss={() => setRemoved(null)}
+        />
+      ) : <></>}
     </div>
   )
 }
@@ -203,157 +249,6 @@ function missingText(noName: boolean, noCandidates: boolean): string | null {
   if (noName) return "Add an election name to continue."
   if (noCandidates) return "Add a candidate to continue."
   return null
-}
-
-/** What's wrong with each candidate's name, by row key. A repeated name is an error on the later row. */
-function candidateErrorsFor(candidates: CandidateDraft[]): Map<string, string> {
-  const errors = new Map<string, string>()
-  const seen = new Set<string>()
-  for (const candidate of candidates) {
-    const name = candidate.name.trim()
-    if (name === "") errors.set(candidate.key, "Enter a name or remove this candidate.")
-    else if (seen.has(name)) errors.set(candidate.key, "Each candidate needs a different name.")
-    seen.add(name)
-  }
-  return errors
-}
-
-/**
- * The candidates, one row each. A row looks the same empty or filled in; its optional description
- * stays behind a button until it's wanted.
- */
-const CandidateList: React.FC<{
-  candidates: CandidateDraft[],
-  onChange: (value: CandidateDraft[]) => void,
-  errors: Map<string, string>,
-  locked: boolean,
-}> = ({ candidates, onChange, errors, locked }) => {
-  const list = useRef<HTMLUListElement>(null)
-  /** The index of the row to move focus to once it has rendered. */
-  const focusNext = useRef<number | null>(null)
-  const headingId = useId()
-
-  const focusName = (index: number) => list.current?.children[index]?.querySelector("input")?.focus()
-
-  useEffect(() => {
-    if (focusNext.current === null) return
-    focusName(focusNext.current)
-    focusNext.current = null
-  }, [candidates])
-
-  const add = () => {
-    focusNext.current = candidates.length
-    onChange([...candidates, blankCandidate()])
-  }
-
-  const remove = (index: number) => {
-    focusNext.current = Math.min(index, candidates.length - 2)
-    onChange(candidates.filter((_, i) => i !== index))
-  }
-
-  /** Enter goes to the next row, adding one after the last, so a list of names can be typed straight through. */
-  const handleEnter = (e: KeyboardEvent, index: number) => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return
-    e.preventDefault()
-    if (index < candidates.length - 1) focusName(index + 1)
-    else if (candidates[index].name.trim() !== "") add()
-  }
-
-  return (
-    <section aria-labelledby={headingId} className="space-y-4">
-      <div className="space-y-1">
-        <h2 id={headingId} className="font-medium">Candidates</h2>
-        <p className="text-xs text-on-surface-variant">Voters rank these in order of preference.</p>
-      </div>
-      <ul ref={list} className="space-y-4" aria-labelledby={headingId}>
-        {candidates.map((candidate, index) => (
-          <CandidateRow
-            key={candidate.key}
-            candidate={candidate}
-            number={index + 1}
-            error={errors.get(candidate.key) ?? null}
-            locked={locked}
-            onChange={(patch) => onChange(candidates.map((c) => c.key === candidate.key ? { ...c, ...patch } : c))}
-            onEnter={(e) => handleEnter(e, index)}
-            // The last row stays, so there is always somewhere to type a name.
-            onRemove={candidates.length > 1 ? () => remove(index) : null}
-          />
-        ))}
-      </ul>
-      {locked ? <></> : (
-        <TonalButton className="min-h-11 gap-2 !pr-5" onClick={add}>
-          <Plus size={20} aria-hidden="true" />Add candidate
-        </TonalButton>
-      )}
-    </section>
-  )
-}
-
-const CandidateRow: React.FC<{
-  candidate: CandidateDraft,
-  number: number,
-  error: string | null,
-  locked: boolean,
-  onChange: (patch: Partial<CandidateDraft>) => void,
-  onEnter: (e: KeyboardEvent) => void,
-  onRemove: (() => void) | null,
-}> = ({ candidate, number, error, locked, onChange, onEnter, onRemove }) => {
-  const [describing, setDescribing] = useState(candidate.description !== "")
-  // Only focus the description when the button opened it, not when editing starts with one.
-  const [justOpened, setJustOpened] = useState(false)
-  const label = candidate.name.trim() || `candidate ${number}`
-
-  return (
-    <li className="space-y-1">
-      <div className="flex items-start gap-1">
-        <OutlinedField
-          type="text"
-          className="flex-1"
-          label={`Candidate ${number}`}
-          value={candidate.name}
-          onChange={(e) => onChange({ name: e.target.value })}
-          onKeyDown={onEnter}
-          error={error}
-        />
-        {/* Keeps its space when there's no button, so the fields don't change width. */}
-        <div className={`size-11 shrink-0 mt-1.5 ${locked ? "hidden" : ""}`}>
-          {onRemove ? (
-            <button
-              type="button"
-              aria-label={`Remove ${label}`}
-              title={`Remove ${label}`}
-              onClick={onRemove}
-              className="grid size-11 place-items-center rounded-full text-on-surface-variant hover:bg-on-surface/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <X size={20} aria-hidden="true" />
-            </button>
-          ) : <></>}
-        </div>
-      </div>
-      {describing ? (
-        <OutlinedTextArea
-          className={`pt-2 pb-2 ${locked ? "" : "mr-12"}`}
-          label="Description (optional)"
-          aria-label={`Description (optional) for ${label}`}
-          autoFocus={justOpened}
-          maxLength={MAX_DESCRIPTION_LENGTH}
-          value={candidate.description}
-          // Descriptions are a single paragraph, so pasted line breaks become spaces.
-          onChange={(e) => onChange({ description: e.target.value.replace(/\s*\n\s*/g, " ") })}
-          onKeyDown={onEnter}
-          supportingText="Shown on the ballot. Links work too."
-        />
-      ) : locked ? <></> : (
-        <TextButton
-          className="min-h-11 gap-2 !px-3"
-          ariaLabel={`Add description for ${label}`}
-          onClick={() => { setJustOpened(true); setDescribing(true) }}
-        >
-          <Plus size={18} aria-hidden="true" />Add description
-        </TextButton>
-      )}
-    </li>
-  )
 }
 
 /**

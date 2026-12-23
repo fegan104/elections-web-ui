@@ -1,4 +1,4 @@
-import { test, expect, makeElection, openResults, closedResults, ALICE, BOB, CARMEN, DMITRI, CURRENT_USER, electionNameInput, candidateInput, candidateNames, addCandidates } from "./support/fixtures";
+import { test, expect, makeElection, openResults, closedResults, ALICE, BOB, CARMEN, DMITRI, CURRENT_USER, electionNameInput, candidateNames, addCandidates, editCandidate } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
 // Closing times are shown and entered in the viewer's time zone; pin it so the text is predictable.
@@ -33,8 +33,7 @@ test.describe("Creating with descriptions and a closing time", () => {
     await page.goto("/create-election");
     await electionNameInput(page).fill("Board election");
     await addCandidates(page, ["Alice", "Bob"]);
-    await page.getByRole("button", { name: "Add description for Alice" }).click();
-    await page.getByLabel("Description (optional) for Alice").fill("  Treasurer since 2024 ");
+    await editCandidate(page, "Alice", { description: "  Treasurer since 2024 " });
 
     // Off by default; turning it on suggests this time tomorrow, on the hour.
     await expect(closeSwitch(page)).toHaveAttribute("aria-checked", "false");
@@ -62,23 +61,6 @@ test.describe("Creating with descriptions and a closing time", () => {
       isPrivate: false,
       showVoters: true,
     });
-  });
-
-  test("candidate names can be fixed in place, but not repeated", async ({ page, api }) => {
-    void api;
-    await page.goto("/create-election");
-    await electionNameInput(page).fill("Board election");
-    await addCandidates(page, ["Alice", "Bbo"]);
-    const second = candidateInput(page, 2);
-    // An emptied new row is simply left out.
-    await second.fill("");
-    await expect(save(page)).toBeEnabled();
-    await second.fill("Alice");
-    await expect(page.getByText("Each candidate needs a different name.")).toBeVisible();
-    await expect(save(page)).toBeDisabled();
-    await second.fill("Bob");
-    await expect(save(page)).toBeEnabled();
-    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob"]);
   });
 });
 
@@ -127,13 +109,8 @@ test.describe("Editing an election", () => {
     await expect(page).toHaveURL(/\/edit-election\?electionId=e1$/);
     await expect(electionNameInput(page)).toHaveValue("Bord election");
     await electionNameInput(page).fill("Board election");
-    // An existing candidate is only dropped with its Remove button, never by emptying its name.
-    await candidateInput(page, 2).fill("");
-    await expect(page.getByText("Enter a name or remove this candidate.")).toBeVisible();
-    await expect(save(page, "Save changes")).toBeDisabled();
-    await candidateInput(page, 2).fill("Robert");
-    await page.getByRole("button", { name: "Add description for Carmen" }).click();
-    await page.getByLabel("Description (optional) for Carmen").fill("See https://example.com/carmen");
+    await editCandidate(page, "Bob", { name: "Robert" });
+    await editCandidate(page, "Carmen", { description: "See https://example.com/carmen" });
     await page.getByRole("button", { name: "Remove Dmitri" }).click();
     await addCandidates(page, ["Eve"]);
     await page.getByLabel("Seats to fill").fill("2");
@@ -170,9 +147,9 @@ test.describe("Editing an election", () => {
 
     await expect(page.getByText("People have already voted, so only the closing time can change, and voters' names can be hidden.")).toBeVisible();
     await expect(electionNameInput(page)).toBeDisabled();
-    await expect(candidateInput(page, 1)).toBeDisabled();
+    await expect.poll(() => candidateNames(page)).toEqual(["Alice", "Bob", "Carmen", "Dmitri"]);
     await expect(page.getByLabel("Seats to fill")).toBeDisabled();
-    await expect(page.getByRole("button", { name: /^(Remove|Add) / })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Edit|Remove|Add) / })).toHaveCount(0);
     // The one thing that can change comes first, above the locked fields.
     const switchTop = (await closeSwitch(page).boundingBox())!.y;
     expect(switchTop).toBeLessThan((await electionNameInput(page).boundingBox())!.y);

@@ -10,11 +10,12 @@ type FieldProps = {
   className?: string
 }
 
-const controlClasses = (hasError: boolean) => `peer block w-full rounded border bg-surface px-4 text-base text-on-surface placeholder:text-transparent focus:outline-none focus:ring-1 ${hasError
+// On a surface other than the default, set --field-surface so the label hides the border behind it.
+const controlClasses = (hasError: boolean) => `peer block w-full rounded border bg-[var(--field-surface,rgb(var(--color-surface)))] px-4 text-base text-on-surface placeholder:text-transparent focus:outline-none focus:ring-1 ${hasError
   ? "border-error focus:border-error focus:ring-error"
   : "border-on-surface-variant/60 focus:border-primary focus:ring-primary"}`
 
-const labelClasses = (hasError: boolean) => `pointer-events-none absolute left-3 -top-2 bg-surface px-1 text-xs transition-all motion-reduce:transition-none
+const labelClasses = (hasError: boolean) => `pointer-events-none absolute left-3 -top-2 bg-[var(--field-surface,rgb(var(--color-surface)))] px-1 text-xs transition-all motion-reduce:transition-none
   peer-placeholder-shown:top-4 peer-placeholder-shown:text-base
   peer-focus:-top-2 peer-focus:text-xs ${hasError ? "text-error" : "text-on-surface-variant peer-focus:text-primary"}`
 

@@ -1,5 +1,6 @@
 "use client"
-import { useEffect, useRef, useState } from "react";
+import { Snackbar } from "@/components/Snackbar"
+import { useState } from "react";
 import Link from "next/link";
 import { Archive, ArchiveRestore } from "lucide-react";
 import { useCurrentUsersElections, useSetElectionArchived } from "@/data/queries";
@@ -102,40 +103,18 @@ interface ArchiveChange {
   failed?: boolean
 }
 
-/** How long the snackbar stays up, per Material's guidance for snackbars with an action. */
-const SNACKBAR_MS = 6000
-
-const ArchiveSnackbar: React.FC<{ change: ArchiveChange, onUndo: () => void, onDismiss: () => void }> = ({ change, onUndo, onDismiss }) => {
-  const dismiss = useRef(onDismiss)
-  dismiss.current = onDismiss
-
-  useEffect(() => {
-    const timer = setTimeout(() => dismiss.current(), SNACKBAR_MS)
-    return () => clearTimeout(timer)
-  }, [change])
-
-  const message = change.failed
-    ? `Couldn't ${change.archived ? "archive" : "unarchive"} "${change.name}". Try again.`
-    : `${change.archived ? "Archived" : "Unarchived"} "${change.name}"`
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="archive-snackbar"
-      // Above the Create button on phones, as Material places snackbars over a FAB.
-      className="fixed bottom-24 md:bottom-4 left-1/2 z-50 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md
-        flex items-center gap-2 rounded-md bg-inverse-surface text-inverse-on-surface shadow-lg ps-4 pe-2 py-2"
-    >
-      <span className="flex-1 min-w-0 text-sm break-words">{message}</span>
-      {change.failed ? <></> : (
-        <TextButton className="!text-inverse-primary hover:!bg-inverse-on-surface/10" onClick={onUndo}>
-          Undo
-        </TextButton>
-      )}
-    </div>
-  )
-}
+const ArchiveSnackbar: React.FC<{ change: ArchiveChange, onUndo: () => void, onDismiss: () => void }> = ({ change, onUndo, onDismiss }) => (
+  <Snackbar
+    event={change}
+    testId="archive-snackbar"
+    aboveFab
+    message={change.failed
+      ? `Couldn't ${change.archived ? "archive" : "unarchive"} "${change.name}". Try again.`
+      : `${change.archived ? "Archived" : "Unarchived"} "${change.name}"`}
+    onUndo={change.failed ? undefined : onUndo}
+    onDismiss={onDismiss}
+  />
+)
 
 /** Placeholder cards in the shape of the election cards while the list loads. */
 const ElectionListSkeleton = () => {
