@@ -200,6 +200,21 @@ test.describe("Create election", () => {
     expect(await width()).toBe(before);
   });
 
+  test("button text is centered on its letters, in line with the icon", async ({ page, api }) => {
+    void api;
+    await page.goto("/create-election");
+    const button = page.getByRole("button", { name: "Add candidate" });
+    const text = (await button.getByText("Add candidate").boundingBox())!;
+    const icon = (await button.locator("svg").boundingBox())!;
+    const box = (await button.boundingBox())!;
+    const middle = (b: { y: number, height: number }) => b.y + b.height / 2;
+    // Trimmed to the capital letters, so it's shorter than the 14px font size.
+    expect(text.height).toBeLessThan(14);
+    expect(Math.abs(middle(text) - middle(box))).toBeLessThan(0.5);
+    expect(Math.abs(middle(text) - middle(icon))).toBeLessThan(0.5);
+    expect(box.height).toBe(44);
+  });
+
   test("saves the election with the user's token and opens it with the link ready to share", async ({ page, api, signIn }) => {
     api.json("POST", "elections/create", { id: "new-1", name: "Board election", isOpen: true, candidates: [], voters: [], administrators: [CURRENT_USER.id], numWinners: 2 });
     api.json("GET", "elections/results", openResults({ id: "new-1", administrators: [CURRENT_USER.id], numWinners: 2 }));
