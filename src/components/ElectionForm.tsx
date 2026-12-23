@@ -40,6 +40,7 @@ export function electionFormFrom(election: Election): ElectionFormValues {
       id: candidate.id,
       name: candidate.name,
       description: candidate.description ?? "",
+      photoId: candidate.photoId ?? null,
     })),
     seats: String(election.numWinners),
     closesAutomatically: closesAt != null,
@@ -50,7 +51,7 @@ export function electionFormFrom(election: Election): ElectionFormValues {
 }
 
 /**
- * The create and edit election form: name, candidates with optional descriptions, seats, invite
+ * The create and edit election form: name, candidates with optional descriptions and photos, seats, invite
  * only, and an optional closing time. With `detailsLocked` (people have voted) only the closing time can change.
  */
 export function ElectionForm({ initial, title, detailsLocked = false, notice, submitLabel, isPending, error, onSubmit }: {
@@ -130,6 +131,7 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
         ...(candidate.id ? { id: candidate.id } : {}),
         name: candidate.name,
         description: candidate.description || null,
+        ...(candidate.photoId ? { photoId: candidate.photoId } : {}),
       })),
       numWinners: Number(values.seats),
       closesAt: closingTime,

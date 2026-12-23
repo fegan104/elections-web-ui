@@ -5,6 +5,9 @@ import type { Election, ElectionWinnersResponse } from "../../src/data/model/mod
 /** The production build talks to this API (see .env.production). Every call is intercepted. */
 export const API = "https://elections.frankegan.com/api/v1/";
 
+/** The bucket uploaded photos are loaded from (see .env.production). */
+export const PHOTOS = "https://storage.googleapis.com/scottish-stv-photos/";
+
 export const TEST_USER = { uid: "user-1", email: "voter@example.com", password: "correct-horse" };
 /** The signed-in person's account in the elections API (GET users/authenticated). */
 export const CURRENT_USER = { id: "me", name: "Test Voter" };
@@ -102,7 +105,7 @@ export class FakeFirebaseAuth {
       case "accounts:sendOobCode":
         return route.fulfill({ json: { email: body.email } });
       case "accounts:update":
-        return route.fulfill({ json: { localId: TEST_USER.uid, email: body.email ?? TEST_USER.email, displayName: body.displayName, providerUserInfo: [] } });
+        return route.fulfill({ json: { localId: TEST_USER.uid, email: body.email ?? TEST_USER.email, displayName: body.displayName ?? "Test Voter", photoUrl: body.photoUrl, providerUserInfo: [] } });
       default:
         return route.fulfill({ json: {} });
     }

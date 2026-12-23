@@ -38,6 +38,16 @@ function subscribe(listener: () => void) {
   };
 }
 
+/**
+ * Re-renders everything that shows the signed-in user. Firebase changes the user in place when their
+ * name or photo is updated and tells nobody, so call this afterwards.
+ */
+export function announceUserChange() {
+  if (current.status !== 'authenticated') return;
+  current = { ...current };
+  listeners.forEach((l) => l());
+}
+
 const useFirebaseUser = (): AuthState =>
   // The static HTML is rendered as 'loading'; React hydrates with that, then switches to the client value.
   useSyncExternalStore(subscribe, () => current, () => LOADING);

@@ -77,9 +77,8 @@ test.describe("Profile page", () => {
   test("pre-fills the signed-in user's details and saves a new display name", async ({ page, signIn, auth }) => {
     await signIn();
     await page.goto("/profile");
-    const inputs = page.locator("main input");
-    await expect(inputs.nth(1)).toHaveValue("voter@example.com");
-    await inputs.nth(0).fill("Frankie");
+    await expect(page.getByLabel("Email")).toHaveValue("voter@example.com");
+    await page.getByLabel("Display Name").fill("Frankie");
     await page.getByRole("button", { name: "Save Changes" }).click();
     await expect(page.getByText("Profile updated successfully.")).toBeVisible();
     expect(auth.calls.find((c) => c.method === "accounts:update")?.body.displayName).toBe("Frankie");

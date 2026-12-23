@@ -7,6 +7,7 @@ import { analyticsEvents } from "@/data/firebaseClient";
 import { Election, ElectionUser, ElectionWinnersResponse, VoteCountingRound } from "@/data/model/models";
 import CircularProgress from "@/components/CircularProgress";
 import { Suspense, useEffect, useState } from "react";
+import { anyHasPhoto, CandidateAvatar } from "@/components/Avatar";
 import { CandidateDescription } from "@/components/CandidateDescription";
 import { formatClosingTime } from "@/data/closingTime";
 import { useSearchParams } from "next/navigation";
@@ -110,6 +111,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
   // An election can hide who voted; then only the number is shown, from voterCount.
   const ballots = data.voterCount ?? voters.length
   const seats = election.numWinners
+  const showPhotos = anyHasPhoto(election.candidates)
   const showsVoters = election.showVoters ?? true
   const showVoterList = showsVoters && !(isAdmin && election.isOpen)
 
@@ -161,8 +163,9 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
               <h2 className="text-lg font-bold">{voteCountingResponse.winners.length === 1 ? "Winner" : "Winners"}</h2>
               <ol className="space-y-1" aria-label="Winners">
                 {voteCountingResponse.winners.map((winner) => (
-                  <li key={winner.candidate.id} className="flex items-baseline justify-between gap-4 rounded-md bg-primary-container text-on-primary-container px-3 py-2">
-                    <span className="font-bold text-lg break-words min-w-0">{winner.candidate.name}</span>
+                  <li key={winner.candidate.id} className={`flex ${showPhotos ? "items-center" : "items-baseline"} justify-between gap-4 rounded-md bg-primary-container text-on-primary-container px-3 py-2`}>
+                    {showPhotos ? <CandidateAvatar name={winner.candidate.name} photoId={winner.candidate.photoId} className="size-12 text-lg" /> : <></>}
+                    <span className="flex-1 font-bold text-lg break-words min-w-0">{winner.candidate.name}</span>
                     <span className="text-sm whitespace-nowrap">{formatNumber(winner.votes)} votes</span>
                   </li>
                 ))}
@@ -181,14 +184,28 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
 
         <Card className="divide-y divide-outline-variant py-1">
           <Collapsible title={`Candidates (${election.candidates.length})`}>
-            <ul className="list-disc list-inside">
-              {election.candidates.map((candidate) => (
-                <li key={candidate.id} className="text-sm">
-                  {candidate.name}
-                  <CandidateDescription text={candidate.description} className="ml-5 text-xs" />
-                </li>
-              ))}
-            </ul>
+            {showPhotos ? (
+              <ul className="space-y-3">
+                {election.candidates.map((candidate) => (
+                  <li key={candidate.id} className="flex items-center gap-3 text-sm">
+                    <CandidateAvatar name={candidate.name} photoId={candidate.photoId} />
+                    <div className="min-w-0 flex-1 break-words">
+                      {candidate.name}
+                      <CandidateDescription text={candidate.description} className="text-xs" />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className="list-disc list-inside">
+                {election.candidates.map((candidate) => (
+                  <li key={candidate.id} className="text-sm">
+                    {candidate.name}
+                    <CandidateDescription text={candidate.description} className="ml-5 text-xs" />
+                  </li>
+                ))}
+              </ul>
+            )}
           </Collapsible>
 
           {showVoterList ? (
