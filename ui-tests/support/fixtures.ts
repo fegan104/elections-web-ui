@@ -198,6 +198,34 @@ export async function signInViaForm(page: Page, email: string, password: string)
   await page.getByRole("button", { name: "Sign In", exact: true }).last().click();
 }
 
+// ============ The election form ============
+
+export const electionNameInput = (page: Page) => page.getByLabel("Election name", { exact: true });
+export const candidateNames = (page: Page) =>
+  page.getByRole("list", { name: "Candidates" }).getByTestId("candidate-name").allTextContents();
+export const candidateDialog = (page: Page, title: "Add candidate" | "Edit candidate" = "Add candidate") => page.getByRole("dialog", { name: title });
+
+/** Adds candidates through the dialog, using "Add another" between them. */
+export async function addCandidates(page: Page, names: string[]) {
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  const dialog = candidateDialog(page);
+  for (const [i, name] of names.entries()) {
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("button", { name: i < names.length - 1 ? "Add another" : "Add", exact: true }).click();
+  }
+  await expect(dialog).toBeHidden();
+}
+
+/** Opens a candidate's row in the dialog, changes what's given, and saves. */
+export async function editCandidate(page: Page, name: string, changes: { name?: string; description?: string }) {
+  await page.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
+  const dialog = candidateDialog(page, "Edit candidate");
+  if (changes.name !== undefined) await dialog.getByLabel("Name").fill(changes.name);
+  if (changes.description !== undefined) await dialog.getByLabel("Description (optional)").fill(changes.description);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
 // ============ Test data ============
 
 const candidate = (id: string, name: string) => ({ id, electionId: "e1", name });

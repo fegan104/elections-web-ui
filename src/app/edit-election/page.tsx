@@ -66,6 +66,7 @@ function EditElectionScreen() {
           People have already voted, so only the closing time can change, and voters&apos; names can be hidden.
         </p>
       ) : <></>}
+      title="Edit election"
       submitLabel="Save changes"
       isPending={editElectionMutation.isPending}
       error={editElectionMutation.error?.message ?? null}

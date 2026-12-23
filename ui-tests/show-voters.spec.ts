@@ -1,4 +1,4 @@
-import { test, expect, makeElection, openResults, CURRENT_USER } from "./support/fixtures";
+import { test, expect, makeElection, openResults, CURRENT_USER, electionNameInput, addCandidates } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
 const showVotersSwitch = (page: Page) => page.getByRole("switch", { name: "Show who voted" });
@@ -11,11 +11,8 @@ test.describe("Show who voted setting", () => {
     api.json("GET", "elections/guest-voters", []);
     await signIn();
     await page.goto("/create-election");
-    await page.getByPlaceholder("Election Name").fill("Board election");
-    for (const name of ["Alice", "Bob"]) {
-      await page.getByPlaceholder("Candidate name").fill(name);
-      await page.getByPlaceholder("Candidate name").press("Enter");
-    }
+    await electionNameInput(page).fill("Board election");
+    await addCandidates(page, ["Alice", "Bob"]);
 
     await expect(showVotersSwitch(page)).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("The results list the names of everyone who voted")).toBeVisible();
@@ -25,7 +22,7 @@ test.describe("Show who voted setting", () => {
     await page.getByRole("switch", { name: "Invite only" }).click();
     await showVotersSwitch(page).click();
     await expect(page.getByText("The results only say how many people voted.")).toBeVisible();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Create election", exact: true }).click();
 
     await expect.poll(() => api.calls("POST", "elections/create").length).toBe(1);
     expect(api.calls("POST", "elections/create")[0].postDataJSON()).toMatchObject({ isPrivate: false, showVoters: false });
@@ -48,7 +45,7 @@ test.describe("Show who voted setting", () => {
     api.json("GET", "elections/guest-voters", []);
     await signIn();
     await page.goto("/edit-election?electionId=e1");
-    await expect(page.getByPlaceholder("Election Name")).toBeDisabled();
+    await expect(electionNameInput(page)).toBeDisabled();
     await expect(showVotersSwitch(page)).toBeEnabled();
     await showVotersSwitch(page).click();
     await page.getByRole("button", { name: "Save changes" }).click();

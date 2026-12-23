@@ -1,4 +1,4 @@
-import { test, expect, makeElection, openResults, closedResults, CURRENT_USER, ALICE, BOB, CARMEN, FakeElectionsApi } from "./support/fixtures";
+import { test, expect, makeElection, openResults, closedResults, CURRENT_USER, ALICE, BOB, CARMEN, FakeElectionsApi, electionNameInput } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
 const refreshing = (page: Page) => page.getByRole("progressbar", { name: "Checking for updates" });
@@ -107,7 +107,7 @@ test.describe("Saved elections while the server wakes up", () => {
     api.json("GET", "elections/e1", makeElection({ ...mine, name: "Old name" }));
     await signIn();
     await page.goto("/edit-election?electionId=e1");
-    const name = page.getByPlaceholder("Election Name");
+    const name = electionNameInput(page);
     await expect(name).toHaveValue("Old name");
     await expect.poll(() => savedCache(page)).toContain("Old name");
 

@@ -1,24 +1,14 @@
 "use client"
-import { TextButton, TonalButton } from "@/components/Buttons"
+import { FilledButton } from "@/components/Buttons"
 import { Card } from "@/components/Card"
-import { TextInput } from "@/components/TextInput"
+import { CandidateDetails, CandidateDialog, CandidateDraft, CandidateList } from "@/components/CandidateList"
+import { OutlinedField } from "@/components/OutlinedField"
+import { Snackbar } from "@/components/Snackbar"
 import { ErrorMessage } from "@/components/ErrorMessage"
 import { CreateElectionRequest } from "@/data/queries"
 import { Election } from "@/data/model/models"
 import { fromDateTimeLocal, suggestedClosingTime, toDateTimeLocal } from "@/data/closingTime"
-import { X } from "lucide-react"
-import { KeyboardEvent, ReactNode, useId, useRef, useState } from "react"
-
-/** Longest candidate description the API accepts. */
-export const MAX_DESCRIPTION_LENGTH = 280
-
-/** A candidate row in the form. `id` is set for candidates that already exist (when editing). */
-export interface CandidateDraft {
-  key: string
-  id?: string
-  name: string
-  description: string
-}
+import { ReactNode, useEffect, useId, useRef, useState } from "react"
 
 export interface ElectionFormValues {
   name: string
@@ -63,8 +53,9 @@ export function electionFormFrom(election: Election): ElectionFormValues {
  * The create and edit election form: name, candidates with optional descriptions, seats, invite
  * only, and an optional closing time. With `detailsLocked` (people have voted) only the closing time can change.
  */
-export function ElectionForm({ initial, detailsLocked = false, notice, submitLabel, isPending, error, onSubmit }: {
+export function ElectionForm({ initial, title, detailsLocked = false, notice, submitLabel, isPending, error, onSubmit }: {
   initial: ElectionFormValues
+  title: string
   detailsLocked?: boolean
   /** Shown at the top of the form, e.g. why some fields can't change. */
   notice?: ReactNode
@@ -77,7 +68,12 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
   const update = (patch: Partial<ElectionFormValues>) => setValues((current) => ({ ...current, ...patch }))
 
   const candidates = values.candidates
-  const candidatesError = candidatesErrorFor(candidates)
+  /** The candidate dialog: "new" while adding, a candidate's key while editing it, null while closed. */
+  const [dialog, setDialog] = useState<string | null>(null)
+  const editing = candidates.find((candidate) => candidate.key === dialog) ?? null
+  /** The last candidate removed, while it can still be put back. */
+  const [removed, setRemoved] = useState<{ candidate: CandidateDraft, index: number } | null>(null)
+
   const seatsError = seatsErrorFor(values.seats, candidates.length)
   const seatsAreValid = seatsError === null && Number(values.seats) <= candidates.length
   const closingTime = values.closesAutomatically ? fromDateTimeLocal(values.closesAt) : null
@@ -85,8 +81,46 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
     ? "Pick a time in the future."
     : null
 
-  const canSubmit = values.name.trim() !== "" && candidates.length > 0 && candidatesError === null &&
-    seatsAreValid && closingError === null && !isPending
+  const canSubmit = values.name.trim() !== "" && candidates.length > 0 && seatsAreValid && closingError === null && !isPending
+
+  const openDialog = (target: string) => {
+    setRemoved(null)
+    setDialog(target)
+  }
+
+  const saveCandidate = (details: CandidateDetails) => {
+    if (editing) update({ candidates: candidates.map((c) => c.key === editing.key ? { ...c, ...details } : c) })
+    else update({ candidates: [...candidates, { key: newKey(), ...details }] })
+  }
+
+  const candidateSection = useRef<HTMLElement>(null)
+  /** Where the last removed row was, until focus has moved off it. */
+  const focusAfterRemoving = useRef<number | null>(null)
+
+  const removeCandidate = (key: string) => {
+    const index = candidates.findIndex((candidate) => candidate.key === key)
+    if (index === -1) return
+    setDialog(null)
+    setRemoved({ candidate: candidates[index], index })
+    focusAfterRemoving.current = index
+    update({ candidates: candidates.filter((candidate) => candidate.key !== key) })
+  }
+
+  const undoRemove = () => {
+    if (!removed) return
+    update({ candidates: [...candidates.slice(0, removed.index), removed.candidate, ...candidates.slice(removed.index)] })
+    setRemoved(null)
+  }
+
+  // The removed row had focus, so move it to the row that took its place, or to Add candidate.
+  useEffect(() => {
+    if (focusAfterRemoving.current === null) return
+    const rows = candidateSection.current?.querySelectorAll("li") ?? []
+    const row = rows[Math.min(focusAfterRemoving.current, rows.length - 1)]
+    const button = (row ?? candidateSection.current)?.querySelector("button")
+    button?.focus()
+    focusAfterRemoving.current = null
+  }, [candidates])
 
   const submit = () => {
     if (!canSubmit) return
@@ -94,8 +128,8 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
       name: values.name.trim(),
       candidates: candidates.map((candidate) => ({
         ...(candidate.id ? { id: candidate.id } : {}),
-        name: candidate.name.trim(),
-        description: candidate.description.trim() || null,
+        name: candidate.name,
+        description: candidate.description || null,
       })),
       numWinners: Number(values.seats),
       closesAt: closingTime,
@@ -126,147 +160,96 @@ export function ElectionForm({ initial, detailsLocked = false, notice, submitLab
     />
   )
 
+  const missing = missingText(values.name.trim() === "", candidates.length === 0)
+
   return (
     <div className="flex flex-col w-full items-center justify-items-center">
       {/* Fixed width so the card doesn't resize as hint/error text changes. */}
-      <Card className="w-full md:w-[512px]">
-        <form action={submit} className="space-y-4">
+      <Card className="w-full md:w-[560px] md:p-6">
+        <form action={submit} className="space-y-7">
+          <h1 className="text-xl font-medium">{title}</h1>
+
           {notice}
 
-          {/* When only the closing time can change, put it first instead of below everything locked. */}
-          {detailsLocked ? closingTimeInput : <></>}
+          {/* When only these can change, put them first instead of below everything locked. */}
+          {detailsLocked ? <div className="space-y-6">{closingTimeInput}{showVotersInput}</div> : <></>}
 
-          <fieldset disabled={detailsLocked} className="space-y-4 disabled:opacity-60">
-            <TextInput
+          <fieldset disabled={detailsLocked} className="min-w-0 space-y-7 disabled:opacity-60">
+            <OutlinedField
               type="text"
-              label="Election Details"
-              placeholder="Election Name"
+              label="Election name"
               value={values.name}
-              onChange={(name) => update({ name })}
+              onChange={(e) => update({ name: e.target.value })}
             />
 
             <CandidateList
+              ref={candidateSection}
               candidates={candidates}
-              onChange={(next) => update({ candidates: next })}
-              error={candidatesError}
+              locked={detailsLocked}
+              onAdd={() => openDialog("new")}
+              onEdit={openDialog}
+              onRemove={removeCandidate}
             />
 
-            <SeatsInput value={values.seats} onChange={(seats) => update({ seats })} error={seatsError} />
-
-            <InviteOnlyInput enabled={values.isPrivate} onToggle={(isPrivate) => update({ isPrivate })} />
+            <section className="space-y-6 border-t border-outline-variant pt-6">
+              <h2 className="font-medium">Voting</h2>
+              <OutlinedField
+                type="number"
+                inputMode="numeric"
+                // No max attribute: it would block the stepper arrows before enough candidates are
+                // added. The candidate limit is shown as an error instead.
+                min={1}
+                step={1}
+                label="Seats to fill"
+                value={values.seats}
+                onChange={(e) => update({ seats: e.target.value })}
+                error={seatsError}
+                supportingText="How many candidates will be elected. This can't be changed once someone has voted."
+              />
+              {detailsLocked ? <></> : closingTimeInput}
+              <InviteOnlyInput enabled={values.isPrivate} onToggle={(isPrivate) => update({ isPrivate })} />
+              {detailsLocked ? <></> : showVotersInput}
+            </section>
           </fieldset>
 
-          {showVotersInput}
-
-          {detailsLocked ? <></> : closingTimeInput}
-
-          <TonalButton type="submit" className="w-full" disabled={!canSubmit}>
-            {submitLabel}
-          </TonalButton>
+          <div className="space-y-2">
+            <FilledButton type="submit" className="w-full min-h-12" disabled={!canSubmit}>
+              {submitLabel}
+            </FilledButton>
+            {missing ? <p className="text-center text-xs text-on-surface-variant">{missing}</p> : <></>}
+          </div>
 
           {error ? <ErrorMessage>{error}</ErrorMessage> : <></>}
         </form>
       </Card>
+
+      {/* Outside the form above: the dialog has a form of its own. */}
+      <CandidateDialog
+        target={dialog === "new" ? "new" : editing}
+        takenNames={candidates.filter((candidate) => candidate !== editing).map((candidate) => candidate.name)}
+        onSave={saveCandidate}
+        onRemove={() => { if (editing) removeCandidate(editing.key) }}
+        onClose={() => setDialog(null)}
+      />
+      {removed ? (
+        <Snackbar
+          event={removed}
+          message={`Removed "${removed.candidate.name}"`}
+          onUndo={undoRemove}
+          onDismiss={() => setRemoved(null)}
+        />
+      ) : <></>}
     </div>
   )
 }
 
-function candidatesErrorFor(candidates: CandidateDraft[]): string | null {
-  const names = candidates.map((candidate) => candidate.name.trim())
-  if (names.some((name) => name === "")) return "Every candidate needs a name."
-  if (new Set(names).size !== names.length) return "Each candidate needs a different name."
+/** Says why the button is disabled while the form is still incomplete. Mistakes show on their own fields. */
+function missingText(noName: boolean, noCandidates: boolean): string | null {
+  if (noName && noCandidates) return "Add an election name and a candidate to continue."
+  if (noName) return "Add an election name to continue."
+  if (noCandidates) return "Add a candidate to continue."
   return null
 }
-
-const CandidateList: React.FC<{
-  candidates: CandidateDraft[],
-  onChange: (value: CandidateDraft[]) => void,
-  error: string | null,
-}> = ({ candidates, onChange, error }) => {
-  const [name, setName] = useState("")
-  const newNameInput = useRef<HTMLInputElement>(null)
-
-  const handleAddItem = () => {
-    const trimmed = name.trim()
-    if (trimmed === "") return
-    if (!candidates.some((candidate) => candidate.name.trim() === trimmed)) {
-      onChange([...candidates, { key: newKey(), name: trimmed, description: "" }])
-    }
-    setName("") // Clear input after adding
-  }
-
-  const handleEnterKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault()
-      handleAddItem()
-    }
-  }
-
-  const change = (key: string, patch: Partial<CandidateDraft>) =>
-    onChange(candidates.map((candidate) => candidate.key === key ? { ...candidate, ...patch } : candidate))
-
-  return (
-    <div className="flex flex-col w-full gap-1">
-      <h6 className="text-sm font-medium text-on-surface-variant">Candidates</h6>
-      <ul className="space-y-2" aria-label="Candidates">
-        {candidates.map((candidate, index) => {
-          const label = candidate.name.trim() || `candidate ${index + 1}`
-          return (
-            <li key={candidate.key} className="flex items-start gap-1 rounded-md bg-surface-container-low p-2">
-              <div className="flex flex-col flex-1 gap-1 min-w-0">
-                <input
-                  type="text"
-                  aria-label={`Candidate ${index + 1} name`}
-                  value={candidate.name}
-                  onChange={(e) => change(candidate.key, { name: e.target.value })}
-                  className={inputClasses}
-                />
-                <input
-                  type="text"
-                  aria-label={`Description for ${label}`}
-                  placeholder="Short description or link (optional)"
-                  maxLength={MAX_DESCRIPTION_LENGTH}
-                  value={candidate.description}
-                  onChange={(e) => change(candidate.key, { description: e.target.value })}
-                  className={`${inputClasses} text-xs`}
-                />
-              </div>
-              <button
-                type="button"
-                aria-label={`Remove ${label}`}
-                title={`Remove ${label}`}
-                onClick={() => {
-                  onChange(candidates.filter((c) => c.key !== candidate.key))
-                  newNameInput.current?.focus()
-                }}
-                className="p-2 rounded-full text-on-surface-variant hover:bg-surface-container-highest focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-      {error ? <p role="alert" className="text-xs text-error">{error}</p> : <></>}
-
-      <div className="flex items-center gap-x-1 flex-1 pt-1">
-        <input
-          ref={newNameInput}
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Candidate name"
-          aria-label="New candidate name"
-          className={`${inputClasses} flex-1`}
-          onKeyDown={handleEnterKeyDown}
-        />
-        <TextButton className="ring-0.5" type="button" onClick={handleAddItem}>Add</TextButton>
-      </div>
-    </div>
-  )
-}
-
-const inputClasses = "px-4 py-2 rounded border border-outline bg-surface text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition duration-200 text-sm"
 
 /**
  * Returns the error to show under the seats field, or null when it's fine.
@@ -287,37 +270,6 @@ function seatsErrorFor(raw: string, candidateCount: number): string | null {
   return null
 }
 
-const SeatsInput: React.FC<{
-  value: string,
-  onChange: (value: string) => void,
-  error: string | null,
-}> = ({ value, onChange, error }) => {
-  const id = useId()
-  const isValid = error === null
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-on-surface-variant">Seats to fill</label>
-      {/* No max attribute: it would block the stepper arrows before enough
-          candidates are added. The candidate limit is shown as an error instead. */}
-      <input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        min={1}
-        step={1}
-        value={value}
-        onChange={(e) => onChange(e.currentTarget.value)}
-        aria-describedby={`${id}-hint`}
-        aria-invalid={!isValid}
-        className={`px-4 py-2 rounded border bg-surface text-on-surface focus:outline-none focus:ring-2 focus:border-transparent text-sm w-24 ${isValid ? "border-outline focus:ring-primary" : "border-error focus:ring-error"}`}
-      />
-      <p id={`${id}-hint`} aria-live="polite" className={`text-xs ${isValid ? "text-on-surface-variant" : "text-error"}`}>
-        {error ?? "How many candidates will be elected. This can't be changed once someone has voted."}
-      </p>
-    </div>
-  )
-}
-
 /** A Material 3 switch. Label it with a `<label htmlFor={id}>`. */
 const Switch: React.FC<{
   id: string,
@@ -334,37 +286,49 @@ const Switch: React.FC<{
     aria-describedby={describedBy}
     disabled={disabled}
     onClick={() => onToggle(!checked)}
-    className={`relative inline-flex disabled:cursor-not-allowed h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${checked ? "bg-primary border-primary" : "bg-surface-container-highest border-outline"}`}
+    className={`relative inline-flex disabled:cursor-not-allowed h-8 w-[52px] shrink-0 items-center rounded-full border-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${checked ? "bg-primary border-primary" : "bg-surface-container-highest/40 border-on-surface-variant/60"}`}
   >
     <span
       aria-hidden="true"
-      className={`inline-block rounded-full transition-all ${checked ? "size-6 translate-x-[22px] bg-on-primary" : "size-4 translate-x-[6px] bg-outline"}`}
+      className={`inline-block rounded-full transition-all ${checked ? "size-6 translate-x-[22px] bg-on-primary" : "size-4 translate-x-[6px] bg-on-surface-variant/70"}`}
     />
   </button>
 )
+
+/** A setting with its explanation on the left and a switch on the right. */
+const SwitchSetting: React.FC<{
+  label: string,
+  hint: string,
+  checked: boolean,
+  onToggle: (checked: boolean) => void,
+  disabled?: boolean,
+}> = ({ label, hint, checked, onToggle, disabled = false }) => {
+  const id = useId()
+  return (
+    <div className={`flex items-center justify-between gap-4 ${disabled ? "opacity-60" : ""}`}>
+      <div className="min-w-0 space-y-1">
+        <label htmlFor={`${id}-switch`} className="block">{label}</label>
+        <p id={`${id}-hint`} className="text-xs text-on-surface-variant">{hint}</p>
+      </div>
+      <Switch id={`${id}-switch`} describedBy={`${id}-hint`} checked={checked} onToggle={onToggle} disabled={disabled} />
+    </div>
+  )
+}
 
 /** Whether only invited people (guest links) can vote. Locked with the other details once someone votes. */
 const InviteOnlyInput: React.FC<{
   enabled: boolean,
   onToggle: (enabled: boolean) => void,
-}> = ({ enabled, onToggle }) => {
-  const id = useId()
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-4">
-        <label htmlFor={`${id}-switch`} className="text-sm font-medium text-on-surface-variant">
-          Invite only
-        </label>
-        <Switch id={`${id}-switch`} describedBy={`${id}-hint`} checked={enabled} onToggle={onToggle} />
-      </div>
-      <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
-        {enabled
-          ? "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite."
-          : "Off: anyone with the voting link can sign in and vote. You can also invite people without accounts."}
-      </p>
-    </div>
-  )
-}
+}> = ({ enabled, onToggle }) => (
+  <SwitchSetting
+    label="Invite only"
+    checked={enabled}
+    onToggle={onToggle}
+    hint={enabled
+      ? "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite."
+      : "Off: anyone with the voting link can sign in and vote. You can also invite people without accounts."}
+  />
+)
 
 /** Whether the results name who voted, or only say how many. */
 const ShowVotersInput: React.FC<{
@@ -373,63 +337,47 @@ const ShowVotersInput: React.FC<{
   canTurnOn: boolean,
   onToggle: (enabled: boolean) => void,
 }> = ({ enabled, canTurnOn, onToggle }) => {
-  const id = useId()
   const locked = !enabled && !canTurnOn
   return (
-    <div className={`flex flex-col gap-2 ${locked ? "opacity-60" : ""}`}>
-      <div className="flex items-center justify-between gap-4">
-        <label htmlFor={`${id}-switch`} className="text-sm font-medium text-on-surface-variant">
-          Show who voted
-        </label>
-        <Switch id={`${id}-switch`} describedBy={`${id}-hint`} checked={enabled} onToggle={onToggle} disabled={locked} />
-      </div>
-      <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
-        {locked
-          ? "People have voted with their names hidden, so they stay hidden."
-          : enabled
-            ? "The results list the names of everyone who voted (never how they voted)."
-            : "The results only say how many people voted. You still see which of your invites were used."}
-      </p>
-    </div>
+    <SwitchSetting
+      label="Show who voted"
+      checked={enabled}
+      onToggle={onToggle}
+      disabled={locked}
+      hint={locked
+        ? "People have voted with their names hidden, so they stay hidden."
+        : enabled
+          ? "The results list the names of everyone who voted (never how they voted)."
+          : "The results only say how many people voted. You still see which of your invites were used."}
+    />
   )
 }
 
-/** A Material 3 switch to turn the closing time on, and the date and time picker it reveals. */
+/** A switch to turn the closing time on, and the date and time picker it reveals. */
 const ClosingTimeInput: React.FC<{
   enabled: boolean,
   value: string,
   error: string | null,
   onToggle: (enabled: boolean) => void,
   onChange: (value: string) => void,
-}> = ({ enabled, value, error, onToggle, onChange }) => {
-  const id = useId()
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-4">
-        <label id={`${id}-label`} htmlFor={`${id}-switch`} className="text-sm font-medium text-on-surface-variant">
-          Close automatically
-        </label>
-        <Switch id={`${id}-switch`} checked={enabled} onToggle={onToggle} />
-      </div>
-      {enabled ? (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-time`} className="sr-only">Closing time</label>
-          <input
-            id={`${id}-time`}
-            type="datetime-local"
-            value={value}
-            onChange={(e) => onChange(e.currentTarget.value)}
-            aria-describedby={`${id}-hint`}
-            aria-invalid={error !== null}
-            className={`px-4 py-2 rounded border bg-surface text-on-surface focus:outline-none focus:ring-2 focus:border-transparent text-sm [color-scheme:light] dark:[color-scheme:dark] ${error === null ? "border-outline focus:ring-primary" : "border-error focus:ring-error"}`}
-          />
-          <p id={`${id}-hint`} aria-live="polite" className={`text-xs ${error === null ? "text-on-surface-variant" : "text-error"}`}>
-            {error ?? "Voting stops at this time and the results are counted. You can still close it early."}
-          </p>
-        </div>
-      ) : (
-        <p className="text-xs text-on-surface-variant">Off: you close the election yourself when everyone has voted.</p>
-      )}
-    </div>
-  )
-}
+}> = ({ enabled, value, error, onToggle, onChange }) => (
+  <div className="space-y-4">
+    <SwitchSetting
+      label="Close automatically"
+      checked={enabled}
+      onToggle={onToggle}
+      hint={enabled
+        ? "Voting stops at this time and the results are counted. You can still close it early."
+        : "Off: you close the election yourself when everyone has voted."}
+    />
+    {enabled ? (
+      <OutlinedField
+        type="datetime-local"
+        label="Closing time"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        error={error}
+      />
+    ) : <></>}
+  </div>
+)

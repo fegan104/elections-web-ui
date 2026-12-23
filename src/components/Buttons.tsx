@@ -1,11 +1,46 @@
 import React from "react";
 
+/**
+ * Wraps a button's text, leaving icons alone, so the letters themselves are centered. The app uses
+ * the device's monospace font, and many of those leave uneven space above and below the letters,
+ * which makes text sit off center, most visibly next to an icon. Browsers without `text-box` just
+ * center the line as usual.
+ */
+function centerText(children: React.ReactNode): React.ReactNode[] {
+  // Neighboring pieces of text share one wrapper, so the spaces between them are kept.
+  const parts: React.ReactNode[] = [];
+  let text = "";
+  const endText = () => {
+    if (text !== "") {
+      parts.push(
+        // The outer box keeps the usual line height, so buttons keep their size.
+        <span key={`text-${parts.length}`} className="inline-flex h-5 items-center">
+          <span className="[text-box:trim-both_cap_alphabetic]">{text}</span>
+        </span>
+      );
+    }
+    text = "";
+  };
+  for (const child of React.Children.toArray(children)) {
+    if (typeof child === "string" || typeof child === "number") {
+      text += child;
+    } else {
+      endText();
+      parts.push(child);
+    }
+  }
+  endText();
+  return parts;
+}
+
 type ButtonProps = {
   children: React.ReactNode;
   onClick?: () => void;
   disabled?: boolean;
   className?: string;
   type?: "button" | "submit" | "reset";
+  /** For buttons whose text needs more context when read on its own. */
+  ariaLabel?: string;
 };
 
 export const TextButton: React.FC<ButtonProps> = ({
@@ -14,10 +49,12 @@ export const TextButton: React.FC<ButtonProps> = ({
   disabled = false,
   className = "",
   type = "button",
+  ariaLabel,
 }) => {
   return (
     <button
       type={type}
+      aria-label={ariaLabel}
       onClick={onClick}
       disabled={disabled}
       className={`
@@ -30,7 +67,7 @@ export const TextButton: React.FC<ButtonProps> = ({
         disabled:cursor-not-allowed ${className}
       `}
     >
-      {children}
+      {centerText(children)}
     </button>
   );
 };
@@ -57,7 +94,7 @@ export const TonalButton: React.FC<ButtonProps> = ({
         ${className}
       `}
     >
-      {children}
+      {centerText(children)}
     </button>
   );
 };
@@ -85,7 +122,7 @@ export const FilledButton: React.FC<ButtonProps> = ({
         ${className}
       `}
     >
-      {children}
+      {centerText(children)}
     </button>
   );
 };
