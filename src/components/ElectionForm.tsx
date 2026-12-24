@@ -17,8 +17,7 @@ export interface ElectionFormValues {
   closesAutomatically: boolean
   /** A `datetime-local` value. */
   closesAt: string
-  /** Invite-only: only people with a guest link can vote. */
-  isPrivate: boolean
+  whoCanVote: WhoCanVote
   /** Whether the results list who voted. */
   showVoters: boolean
 }
@@ -27,7 +26,7 @@ let nextKey = 0
 const newKey = () => `candidate-${nextKey++}`
 
 export function emptyElectionForm(): ElectionFormValues {
-  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", isPrivate: false, showVoters: true }
+  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", whoCanVote: "signed-in", showVoters: true }
 }
 
 /** The form's starting values for editing an existing election. */
@@ -45,14 +44,14 @@ export function electionFormFrom(election: Election): ElectionFormValues {
     seats: String(election.numWinners),
     closesAutomatically: closesAt != null,
     closesAt: closesAt != null ? toDateTimeLocal(closesAt) : "",
-    isPrivate: election.isPrivate ?? false,
+    whoCanVote: election.isPrivate ? "invited" : election.allowsAnonymous ? "anyone" : "signed-in",
     showVoters: election.showVoters ?? true,
   }
 }
 
 /**
- * The create and edit election form: name, candidates with optional descriptions and photos, seats, invite
- * only, and an optional closing time. With `detailsLocked` (people have voted) only the closing time can change.
+ * The create and edit election form: name, candidates with optional descriptions and photos, seats, who
+ * can vote, and an optional closing time. With `detailsLocked` (people have voted) only the closing time can change.
  */
 export function ElectionForm({ initial, title, detailsLocked = false, notice, submitLabel, isPending, error, onSubmit }: {
   initial: ElectionFormValues
@@ -135,7 +134,8 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
       })),
       numWinners: Number(values.seats),
       closesAt: closingTime,
-      isPrivate: values.isPrivate,
+      isPrivate: values.whoCanVote === "invited",
+      allowsAnonymous: values.whoCanVote === "anyone",
       showVoters: values.showVoters,
     })
   }
@@ -145,6 +145,7 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
     <ShowVotersInput
       enabled={values.showVoters}
       canTurnOn={!detailsLocked || initial.showVoters}
+      hasAnonymousVoters={values.whoCanVote === "anyone"}
       onToggle={(showVoters) => update({ showVoters })}
     />
   )
@@ -209,7 +210,7 @@ export function ElectionForm({ initial, title, detailsLocked = false, notice, su
                 supportingText="How many candidates will be elected. This can't be changed once someone has voted."
               />
               {detailsLocked ? <></> : closingTimeInput}
-              <InviteOnlyInput enabled={values.isPrivate} onToggle={(isPrivate) => update({ isPrivate })} />
+              <WhoCanVoteInput value={values.whoCanVote} onChange={(whoCanVote) => update({ whoCanVote })} />
               {detailsLocked ? <></> : showVotersInput}
             </section>
           </fieldset>
@@ -317,28 +318,66 @@ const SwitchSetting: React.FC<{
   )
 }
 
-/** Whether only invited people (guest links) can vote. Locked with the other details once someone votes. */
-const InviteOnlyInput: React.FC<{
-  enabled: boolean,
-  onToggle: (enabled: boolean) => void,
-}> = ({ enabled, onToggle }) => (
-  <SwitchSetting
-    label="Invite only"
-    checked={enabled}
-    onToggle={onToggle}
-    hint={enabled
-      ? "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite."
-      : "Off: anyone with the voting link can sign in and vote. You can also invite people without accounts."}
-  />
-)
+/** Who can cast a ballot. The API stores it as two flags that are never both on. */
+export type WhoCanVote = "signed-in" | "anyone" | "invited"
+
+const WHO_CAN_VOTE: { value: WhoCanVote, label: string, hint: string }[] = [
+  {
+    value: "signed-in",
+    label: "People who sign in",
+    hint: "Anyone with the voting link, after signing in. One ballot per account. You can also invite people without accounts.",
+  },
+  {
+    value: "anyone",
+    label: "Anyone with the link",
+    hint: "No sign-in needed. It's one ballot per browser, so someone could vote again from another device. Best when you trust the group or the stakes are low.",
+  },
+  {
+    value: "invited",
+    label: "Invite only",
+    hint: "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite.",
+  },
+]
+
+/** Material 3 radio buttons for who can vote. Locked with the other details once someone votes. */
+const WhoCanVoteInput: React.FC<{
+  value: WhoCanVote,
+  onChange: (value: WhoCanVote) => void,
+}> = ({ value, onChange }) => {
+  const id = useId()
+  return (
+    <div role="radiogroup" aria-labelledby={`${id}-label`} className="space-y-3">
+      <p id={`${id}-label`}>Who can vote</p>
+      {WHO_CAN_VOTE.map((option) => (
+        <div key={option.value} className="flex items-start gap-3">
+          <input
+            id={`${id}-${option.value}`}
+            type="radio"
+            name={id}
+            checked={value === option.value}
+            onChange={() => onChange(option.value)}
+            aria-describedby={`${id}-${option.value}-hint`}
+            className="mt-0.5 size-5 shrink-0 accent-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-full"
+          />
+          <div className="min-w-0 flex-1 space-y-1">
+            <label htmlFor={`${id}-${option.value}`} className="block">{option.label}</label>
+            <p id={`${id}-${option.value}-hint`} className="text-xs text-on-surface-variant">{option.hint}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** Whether the results name who voted, or only say how many. */
 const ShowVotersInput: React.FC<{
   enabled: boolean,
   /** False once people have voted with names hidden: they can't be revealed after the fact. */
   canTurnOn: boolean,
+  /** People can vote without signing in, so they have no name to list. */
+  hasAnonymousVoters: boolean,
   onToggle: (enabled: boolean) => void,
-}> = ({ enabled, canTurnOn, onToggle }) => {
+}> = ({ enabled, canTurnOn, hasAnonymousVoters, onToggle }) => {
   const locked = !enabled && !canTurnOn
   return (
     <SwitchSetting
@@ -349,7 +388,9 @@ const ShowVotersInput: React.FC<{
       hint={locked
         ? "People have voted with their names hidden, so they stay hidden."
         : enabled
-          ? "The results list the names of everyone who voted (never how they voted)."
+          ? hasAnonymousVoters
+            ? "The results list the names of voters who signed in or were invited, and count the rest as anonymous (never how they voted)."
+            : "The results list the names of everyone who voted (never how they voted)."
           : "The results only say how many people voted. You still see which of your invites were used."}
     />
   )

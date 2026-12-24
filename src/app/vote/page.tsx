@@ -24,7 +24,7 @@ import CircularProgress from "@/components/CircularProgress";
 import { ElectionCandidate, ElectionId } from "@/data/model/models";
 import { anyHasPhoto, CandidateAvatar } from "@/components/Avatar";
 import { CandidateDescription } from "@/components/CandidateDescription";
-import { ApiError, useCurrentUser, useElection, useGuestCode, useGuestVoterStatus, useSendVote } from "@/data/queries";
+import { AnonymousVotingError, ApiError, useAnonymousVoter, useCurrentUser, useElection, useGuestCode, useGuestVoterStatus, useSendVote } from "@/data/queries";
 import { TextButton, TonalButton } from "@/components/Buttons";
 import { Card } from "@/components/Card";
 import useFirebaseUser from "@/data/useFirebaseUser";
@@ -48,6 +48,7 @@ function VoteScreen() {
   const sendVoteMutation = useSendVote()
   const { status } = useFirebaseUser()
   const { data: currentUser } = useCurrentUser()
+  const { data: anonymousVoter } = useAnonymousVoter()
   const guestCode = useGuestCode()
   const guestQuery = useGuestVoterStatus(election?.id)
   const [picked, setItems] = useState<ElectionCandidate[]>([]);
@@ -94,7 +95,7 @@ function VoteScreen() {
     if (!election) return
     setReviewing(false)
     sendVoteMutation.mutate(
-      { electionId: election.id, rankings: items, guestCode },
+      { electionId: election.id, rankings: items, guestCode, allowsAnonymous: election.allowsAnonymous },
       {
         onSuccess: () => {
           setSubmitted(true)
@@ -171,7 +172,7 @@ function VoteScreen() {
 
   const hasVoted = errorCode === "already_voted" || (guestCode
     ? guestQuery.data?.hasVoted === true
-    : currentUser != null && election.voters.includes(currentUser.id))
+    : [currentUser, anonymousVoter].some(voter => voter != null && election.voters.includes(voter.id)))
   if (hasVoted) {
     return (
       <VoteMessage
@@ -184,7 +185,9 @@ function VoteScreen() {
   }
 
   const showPhotos = anyHasPhoto(election.candidates)
-  const canVote = guestCode != null || status === 'authenticated'
+  // The API also says when public voting was turned off after this page loaded.
+  const takesAnonymous = (election.allowsAnonymous ?? false) && errorCode !== "sign_in_required"
+  const canVote = guestCode != null || status === 'authenticated' || takesAnonymous
 
   return (
     <div className="space-y-4">
@@ -217,6 +220,7 @@ function VoteScreen() {
             moveItem={moveItem}
             canVote={canVote}
             showSignIn={!canVote && status === 'unauthenticated'}
+            withoutAccount={takesAnonymous && guestCode == null && status === 'unauthenticated'}
             onReview={() => setReviewing(true)}
             electionId={election.id}
             isVoting={sendVoteMutation.isPending}
@@ -226,7 +230,7 @@ function VoteScreen() {
       </div>
       {sendVoteMutation.error ? (
         <p role="alert" className="flex justify-center text-error text-sm">
-          {sendVoteMutation.error instanceof ApiError && sendVoteMutation.error.code
+          {sendVoteMutation.error instanceof AnonymousVotingError || errorCode
             ? sendVoteMutation.error.message
             : "There was a problem submitting your ballot. Try again."}
         </p>
@@ -332,6 +336,7 @@ function BallotCard({
   moveItem,
   canVote,
   showSignIn,
+  withoutAccount,
   onReview,
   electionId,
   isVoting,
@@ -344,6 +349,8 @@ function BallotCard({
   moveItem: (index: number, offset: number) => void,
   canVote: boolean,
   showSignIn: boolean,
+  /** They're about to vote without an account, so say that's fine and offer signing in. */
+  withoutAccount: boolean,
   onReview: () => void,
   electionId: ElectionId,
   isVoting: boolean,
@@ -397,6 +404,12 @@ function BallotCard({
       <TonalButton className={`w-full ${canVote ? "" : "hidden"}`} onClick={onReview} disabled={(items.length == 0) || isVoting}>
         {isVoting ? <CircularProgress size={24} /> : "Cast Vote"}
       </TonalButton>
+      {withoutAccount ? (
+        <p className="text-center text-xs text-on-surface-variant">
+          No account needed. You can also{" "}
+          <Link href={`/sign-in?electionId=${electionId}`} className="underline text-primary">sign in to vote</Link>.
+        </p>
+      ) : <></>}
     </Card>
   </div>;
 }

@@ -15,7 +15,7 @@ import { ErrorMessage } from "@/components/ErrorMessage";
 import { RoundBarChart } from "@/components/RoundBarChart";
 import { QRCodeSVG } from "qrcode.react";
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, EyeOff, Link2, Lock, Mail, PartyPopper, Pencil, Square, Users } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, EyeOff, Globe, Link2, Lock, Mail, PartyPopper, Pencil, Square, Users } from "lucide-react";
 import { Tab, Tabs } from "@/components/Tabs";
 import { ResultsNotificationToggle } from "@/components/ResultsNotificationToggle";
 import { GuestInvites } from "@/components/GuestInvites";
@@ -122,7 +122,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold flex-1">{election.name}</h1>
-              {election.isPrivate ? <InviteOnlyBadge /> : <></>}
+              {election.isPrivate ? <InviteOnlyBadge /> : election.allowsAnonymous ? <PublicBadge /> : <></>}
               <StatusBadge isOpen={election.isOpen} />
             </div>
             <p className="text-sm text-on-surface-variant">
@@ -210,7 +210,7 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
 
           {showVoterList ? (
             <Collapsible title={`Voters (${voters.length})`}>
-              <VoterList voters={voters} />
+              <VoterList voters={voters} groupUnnamed={election.allowsAnonymous} />
             </Collapsible>
           ) : !showsVoters && !(isAdmin && election.isOpen) ? (
             <div className="py-3"><HiddenVotersNote /></div>
@@ -221,20 +221,23 @@ const ElectionResults: React.FC<ElectionResultsProps> = ({ data, isAdmin, justCr
   );
 };
 
-const VoterList: React.FC<{ voters: ElectionUser[] }> = ({ voters }) => (
-  voters.length === 0
-    ? <p className="text-sm text-on-surface-variant">Nobody has voted yet.</p>
-    : (
-      <ul className="list-disc list-inside" aria-label="Who voted">
-        {voters.map((voter) => (
-          <li key={voter.id} className="text-sm">
-            {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
-            {voter.isGuest ? <span className="text-on-surface-variant"> (guest)</span> : <></>}
-          </li>
-        ))}
-      </ul>
-    )
-)
+/** With `groupUnnamed` (public elections, where most voters may have no name) unnamed voters are only counted. */
+const VoterList: React.FC<{ voters: ElectionUser[], groupUnnamed?: boolean }> = ({ voters, groupUnnamed = false }) => {
+  if (voters.length === 0) return <p className="text-sm text-on-surface-variant">Nobody has voted yet.</p>
+  const listed = groupUnnamed ? voters.filter((voter) => voter.name !== "") : voters
+  const unnamed = voters.length - listed.length
+  return (
+    <ul className="list-disc list-inside" aria-label="Who voted">
+      {listed.map((voter) => (
+        <li key={voter.id} className="text-sm">
+          {voter.name === "" ? `Anonymous (${voter.id})` : voter.name}
+          {voter.isGuest ? <span className="text-on-surface-variant"> (guest)</span> : <></>}
+        </li>
+      ))}
+      {unnamed > 0 ? <li className="text-sm">{plural(unnamed, "anonymous voter", "anonymous voters")}</li> : <></>}
+    </ul>
+  )
+}
 
 const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
   <span className={`text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 ${isOpen ? "bg-success-container text-on-success-container" : "bg-surface-container-high text-on-surface"}`}>
@@ -245,6 +248,12 @@ const StatusBadge: React.FC<{ isOpen: boolean }> = ({ isOpen }) => (
 const InviteOnlyBadge: React.FC = () => (
   <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 bg-secondary-container text-on-secondary-container">
     <Lock size={12} aria-hidden="true" />Invite only
+  </span>
+)
+
+const PublicBadge: React.FC = () => (
+  <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wide rounded-full px-3 py-1 bg-secondary-container text-on-secondary-container">
+    <Globe size={12} aria-hidden="true" />Public
   </span>
 )
 
@@ -336,8 +345,8 @@ const VotersCard: React.FC<{ data: ElectionWinnersResponse, ballots: number }> =
   // Invite-only elections have no public link; elections that hide voters have no list of them.
   const tabs: (Tab & { panel: React.ReactNode })[] = [
     ...(isPrivate ? [] : [{ id: "link", label: <><Link2 size={16} aria-hidden="true" className="hidden sm:inline" />Link</>, name: "Link", panel: <SharePanel election={election} /> }]),
-    { id: "invites", label: <><Mail size={16} aria-hidden="true" className="hidden sm:inline" />Invites{guests?.length ? <Count n={guests.length} /> : <></>}</>, name: "Invites", panel: <GuestInvites electionId={election.id} isPrivate={isPrivate} /> },
-    ...(showsVoters ? [{ id: "voted", label: <><Users size={16} aria-hidden="true" className="hidden sm:inline" />Voted<Count n={voters.length} /></>, name: "Voted", panel: <VoterList voters={voters} /> }] : []),
+    { id: "invites", label: <><Mail size={16} aria-hidden="true" className="hidden sm:inline" />Invites{guests?.length ? <Count n={guests.length} /> : <></>}</>, name: "Invites", panel: <GuestInvites electionId={election.id} isPrivate={isPrivate} isPublic={election.allowsAnonymous} /> },
+    ...(showsVoters ? [{ id: "voted", label: <><Users size={16} aria-hidden="true" className="hidden sm:inline" />Voted<Count n={voters.length} /></>, name: "Voted", panel: <VoterList voters={voters} groupUnnamed={election.allowsAnonymous} /> }] : []),
   ]
   const [tab, setTab] = useState(tabs[0].id)
   const selected = tabs.find(t => t.id === tab) ?? tabs[0]
@@ -399,7 +408,9 @@ const SharePanel: React.FC<{ election: Election }> = ({ election }) => {
   return (
     <div className="flex flex-col sm:flex-row gap-4 items-center">
       <div className="flex-1 w-full space-y-2 min-w-0">
-        <p className="text-sm text-on-surface-variant">Anyone with this link can sign in and vote once.</p>
+        <p className="text-sm text-on-surface-variant">{election.allowsAnonymous
+          ? "Anyone with this link can vote without signing in, once per browser."
+          : "Anyone with this link can sign in and vote once."}</p>
         <label className="sr-only" htmlFor="voting-link">Voting link</label>
         <input
           id="voting-link"

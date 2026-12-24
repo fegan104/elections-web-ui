@@ -1,9 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Election, ElectionWinnersResponse, ElectionId, ElectionCandidate, ElectionUser, PhotoId, GuestVoter, GuestVoterStatus, GuestInvitee } from '@/data/model/models';
-import { auth, createUserWithEmailAndPassword } from './firebaseClient';
+import { auth, createUserWithEmailAndPassword, signInAnonymously } from './firebaseClient';
 import useFirebaseUser, { announceUserChange, useAuthHintUid } from './useFirebaseUser';
 import { photoUrl } from './photos';
-import { updateProfile } from 'firebase/auth';
+import { AuthError, updateProfile } from 'firebase/auth';
 import { useQueryElectionId } from './useQueryParams';
 import { useSearchParams } from 'next/navigation';
 
@@ -30,6 +30,8 @@ export interface CreateElectionRequest {
   closesAt: number | null;
   /** Invite-only: only people with a guest link can vote. */
   isPrivate: boolean;
+  /** Public voting: people can vote without signing in. Never on together with `isPrivate`. */
+  allowsAnonymous: boolean;
   /** Whether the results list who voted. Can be turned off any time, but only on before anyone votes. */
   showVoters: boolean;
 }
@@ -45,6 +47,26 @@ export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string | null, message: string) {
     super(message);
     this.name = 'ApiError';
+  }
+}
+
+/** Voting without an account failed before the ballot was sent. The message can be shown as it is. */
+export class AnonymousVotingError extends Error {
+  constructor(cause: unknown) {
+    super(AnonymousVotingError.messageFor((cause as AuthError)?.code), { cause });
+    this.name = 'AnonymousVotingError';
+  }
+
+  private static messageFor(code: string | undefined): string {
+    switch (code) {
+      case 'auth/network-request-failed':
+        return "Couldn't submit your ballot. Check your connection and try again.";
+      case 'auth/too-many-requests':
+        // Firebase limits how many anonymous sessions one network can start each hour.
+        return 'Too many people on your network have voted in the last hour. Try again later, or sign in to vote now.';
+      default:
+        return "Voting without an account isn't available right now. Sign in to vote instead.";
+    }
   }
 }
 
@@ -141,12 +163,7 @@ async function fetchElectionResults(electionId: ElectionId): Promise<ElectionWin
 }
 
 async function postCreateElection(request: CreateElectionRequest): Promise<Election> {
-  await auth.authStateReady();
-  const idToken = await auth.currentUser?.getIdToken();
-
-  if (!idToken) {
-    throw new Error('You must be signed in to complete that action.');
-  }
+  const idToken = await requireIdToken();
 
   const response = await fetch(`${BASE_URL}elections/create`, {
     method: 'POST',
@@ -180,11 +197,29 @@ async function postEditElection(electionId: ElectionId, request: EditElectionReq
 /** The signed-in user's ID token, or an error asking them to sign in. */
 async function requireIdToken(): Promise<string> {
   await auth.authStateReady();
-  const idToken = await auth.currentUser?.getIdToken();
+  // An anonymous session can only vote (see voterIdToken), so it doesn't count as signed in.
+  const user = auth.currentUser?.isAnonymous ? null : auth.currentUser;
+  const idToken = await user?.getIdToken();
   if (!idToken) {
     throw new Error('You must be signed in to complete that action.');
   }
   return idToken;
+}
+
+/**
+ * The token to vote with in an election that takes votes without an account: the signed-in user's,
+ * or an anonymous session's. The session starts with the first ballot, not when the page opens, so
+ * people who only look don't create one. Firebase keeps it in this browser, which is what stops a
+ * second ballot.
+ */
+async function voterIdToken(): Promise<string> {
+  await auth.authStateReady();
+  try {
+    const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+    return await user.getIdToken();
+  } catch (error) {
+    throw new AnonymousVotingError(error);
+  }
 }
 
 /** Uploads a photo to `path`: `photos` for a candidate's, `users/photo` for the person's own. */
@@ -219,12 +254,13 @@ async function removeProfilePhoto(): Promise<void> {
 }
 
 /**
- * Sends a ballot. With a guest code it votes through the guest link and needs no account.
+ * Sends a ballot. With a guest code it votes through the guest link and needs no account. With
+ * `allowsAnonymous` (the election's setting) it doesn't need one either.
  */
 async function postVote(
   electionId: ElectionId,
   rankings: ElectionCandidate[],
-  guestCode?: string | null,
+  { guestCode, allowsAnonymous = false }: { guestCode?: string | null; allowsAnonymous?: boolean },
 ): Promise<Response> {
   const request = rankings.map((candidate, index) => ({
     candidateId: candidate.id,
@@ -235,7 +271,7 @@ async function postVote(
     ? `${BASE_URL}elections/guest-vote?electionId=${electionId}&code=${encodeURIComponent(guestCode)}`
     : `${BASE_URL}elections/vote?electionId=${electionId}`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (!guestCode) headers.Authorization = `Bearer ${await requireIdToken()}`;
+  if (!guestCode) headers.Authorization = `Bearer ${await (allowsAnonymous ? voterIdToken() : requireIdToken())}`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -302,12 +338,7 @@ async function deleteGuestVoter(electionId: ElectionId, guestVoterId: string): P
 }
 
 async function closeElection(electionId: ElectionId): Promise<ElectionWinnersResponse> {
-  await auth.authStateReady();
-  const idToken = await auth.currentUser?.getIdToken();
-
-  if (!idToken) {
-    throw new Error('You must be signed in to complete that action.');
-  }
+  const idToken = await requireIdToken();
 
   const response = await fetch(
     `${BASE_URL}elections/close?electionId=${electionId}`,
@@ -394,6 +425,22 @@ export function useCurrentUser() {
       return fetchCurrentUser(idToken);
     },
     enabled: status === 'authenticated' && user != null,
+    staleTime: Infinity,
+    retry: 1,
+  });
+}
+
+/**
+ * The account of someone who has voted without signing in from this browser, to tell whether they
+ * already voted in an election. Undefined for everyone else.
+ */
+export function useAnonymousVoter() {
+  const { anonymousUser } = useFirebaseUser();
+
+  return useQuery({
+    queryKey: ['anonymous-voter', anonymousUser?.uid],
+    queryFn: async () => fetchCurrentUser(await anonymousUser!.getIdToken()),
+    enabled: anonymousUser != null,
     staleTime: Infinity,
     retry: 1,
   });
@@ -575,8 +622,8 @@ export function useSendVote() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ electionId, rankings, guestCode }: { electionId: ElectionId; rankings: ElectionCandidate[]; guestCode?: string | null }) =>
-      postVote(electionId, rankings, guestCode),
+    mutationFn: ({ electionId, rankings, ...voter }: { electionId: ElectionId; rankings: ElectionCandidate[]; guestCode?: string | null; allowsAnonymous?: boolean }) =>
+      postVote(electionId, rankings, voter),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['guest-voter', variables.electionId] });
       // Invalidate election results since vote count changed

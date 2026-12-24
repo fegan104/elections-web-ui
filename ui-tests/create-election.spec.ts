@@ -233,6 +233,7 @@ test.describe("Create election", () => {
       numWinners: 2,
       closesAt: null,
       isPrivate: false,
+      allowsAnonymous: false,
       showVoters: true,
     });
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);

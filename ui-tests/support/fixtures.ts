@@ -9,6 +9,8 @@ export const API = "https://elections.frankegan.com/api/v1/";
 export const PHOTOS = "https://storage.googleapis.com/scottish-stv-photos/";
 
 export const TEST_USER = { uid: "user-1", email: "voter@example.com", password: "correct-horse" };
+/** The Firebase id of someone voting without an account. */
+export const ANONYMOUS_UID = "anonymous-1";
 /** The signed-in person's account in the elections API (GET users/authenticated). */
 export const CURRENT_USER = { id: "me", name: "Test Voter" };
 /** A Google account: a name and photo, no password. */
@@ -19,11 +21,11 @@ function base64url(value: object) {
 }
 
 /** An unsigned JWT with the claims the Firebase SDK reads. The SDK never verifies the signature. */
-export function fakeIdToken(uid = TEST_USER.uid, email = TEST_USER.email, provider = "password") {
+export function fakeIdToken(uid = TEST_USER.uid, email: string | null = TEST_USER.email, provider = "password") {
   const now = Math.floor(Date.now() / 1000);
   return [
     base64url({ alg: "RS256", typ: "JWT" }),
-    base64url({ sub: uid, user_id: uid, email, iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: provider } }),
+    base64url({ sub: uid, user_id: uid, ...(email ? { email } : {}), iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: provider } }),
     "signature",
   ].join(".");
 }
@@ -40,6 +42,10 @@ export class FakeFirebaseAuth {
   signUpError: string | null = null;
   /** Set once someone finishes Google sign-in (accounts:signInWithIdp); accounts:lookup then returns them. */
   googleSignedIn = false;
+  /** Set once someone starts an anonymous session (accounts:signUp without an email). */
+  anonymous = false;
+  /** Server error code for starting an anonymous session, e.g. "ADMIN_ONLY_OPERATION" when it's turned off. */
+  anonymousError: string | null = null;
 
   constructor(private page: Page) {}
 
@@ -69,8 +75,14 @@ export class FakeFirebaseAuth {
         if (body.email !== TEST_USER.email || body.password !== TEST_USER.password) {
           return this.error(route, "INVALID_LOGIN_CREDENTIALS");
         }
+        this.anonymous = false;
         return route.fulfill({ json: { kind: "identitytoolkit#VerifyPasswordResponse", registered: true, displayName: "", ...this.session(TEST_USER.email) } });
       case "accounts:signUp":
+        if (body.email === undefined) {
+          if (this.anonymousError) return this.error(route, this.anonymousError);
+          this.anonymous = true;
+          return route.fulfill({ json: { kind: "identitytoolkit#SignupNewUserResponse", localId: ANONYMOUS_UID, idToken: fakeIdToken(ANONYMOUS_UID, null, "anonymous"), refreshToken: "refresh", expiresIn: "3600" } });
+        }
         if (this.signUpError) return this.error(route, this.signUpError);
         return route.fulfill({ json: { kind: "identitytoolkit#SignupNewUserResponse", ...this.session(String(body.email)) } });
       case "accounts:signInWithIdp":
@@ -86,6 +98,9 @@ export class FakeFirebaseAuth {
         // Checked before a redirect sign-in: is this page's domain allowed?
         return route.fulfill({ json: { projectId: "scottish-stv", authorizedDomains: ["localhost", "elections.frankegan.com"] } });
       case "accounts:lookup":
+        if (this.anonymous) {
+          return route.fulfill({ json: { users: [{ localId: ANONYMOUS_UID, validSince: "0", lastLoginAt: "0", createdAt: "0" }] } });
+        }
         if (this.googleSignedIn) {
           return route.fulfill({
             json: {

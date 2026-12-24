@@ -4,9 +4,11 @@ import { User } from "firebase/auth";
 import { AUTH_HINT_KEY, readAuthHint, writeAuthHint } from "./authHint";
 
 export type AuthState =
-  | { status: 'loading'; user: null }
-  | { status: 'unauthenticated'; user: null }
-  | { status: 'authenticated'; user: User };
+  | { status: 'loading'; user: null; anonymousUser?: undefined }
+  // Someone who voted without an account has a Firebase anonymous session. The app treats them as
+  // signed out everywhere except when voting, so they're `unauthenticated` with an `anonymousUser`.
+  | { status: 'unauthenticated'; user: null; anonymousUser: User | null }
+  | { status: 'authenticated'; user: User; anonymousUser?: undefined };
 
 const LOADING: AuthState = { status: 'loading', user: null };
 
@@ -23,13 +25,14 @@ function subscribe(listener: () => void) {
   if (!subscribed) {
     subscribed = true;
     auth.onAuthStateChanged((user) => {
-      if (user) {
-        analyticsEvents.setUserId(user)
-        current = { status: 'authenticated', user };
+      const account = user?.isAnonymous ? null : user;
+      if (account) {
+        analyticsEvents.setUserId(account)
+        current = { status: 'authenticated', user: account };
       } else {
-        current = { status: 'unauthenticated', user: null };
+        current = { status: 'unauthenticated', user: null, anonymousUser: user };
       }
-      writeAuthHint(user?.uid ?? null);
+      writeAuthHint(account?.uid ?? null);
       listeners.forEach((l) => l());
     });
   }

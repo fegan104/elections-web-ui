@@ -17,9 +17,9 @@ test.describe("Show who voted setting", () => {
     await expect(showVotersSwitch(page)).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("The results list the names of everyone who voted")).toBeVisible();
     // Invite only doesn't change it: the two settings are independent.
-    await page.getByRole("switch", { name: "Invite only" }).click();
+    await page.getByRole("radio", { name: "Invite only" }).click();
     await expect(showVotersSwitch(page)).toHaveAttribute("aria-checked", "true");
-    await page.getByRole("switch", { name: "Invite only" }).click();
+    await page.getByRole("radio", { name: "People who sign in" }).click();
     await showVotersSwitch(page).click();
     await expect(page.getByText("The results only say how many people voted.")).toBeVisible();
     await page.getByRole("button", { name: "Create election", exact: true }).click();

@@ -18,6 +18,8 @@ export interface Election {
   closesAt?: number | null;
   /** Invite-only: only guest links (invites) can vote, never signed-in accounts. */
   isPrivate?: boolean;
+  /** Public voting: people can vote without signing in, once per browser. Missing from older API versions (off). */
+  allowsAnonymous?: boolean;
   /** Whether the results list who voted, or only how many. Missing from older API versions (shown). */
   showVoters?: boolean;
   /** Hidden from the administrators' elections list (shown under Archived). Missing from older API versions. */
