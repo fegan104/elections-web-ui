@@ -16,6 +16,7 @@ const EditProfilePage = () => {
   const setProfilePhoto = useSetProfilePhoto();
 
   const [displayName, setDisplayName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -31,9 +32,15 @@ const EditProfilePage = () => {
     if (!user) return;
 
     setMessage(null);
+    // Sign-up requires a name, so it can't be cleared here. Nothing else is saved until it's filled in.
+    const name = displayName.trim();
+    if (name === "") {
+      setNameError("Enter a display name.");
+      return;
+    }
     try {
-      if (displayName !== user.displayName) {
-        await updateProfile(user, { displayName });
+      if (name !== user.displayName) {
+        await updateProfile(user, { displayName: name });
         announceUserChange();
       }
       if (email !== user.email) {
@@ -91,8 +98,15 @@ const EditProfilePage = () => {
 
         <TextInput
           value={displayName}
-          onChange={setDisplayName}
+          onChange={(name) => {
+            setDisplayName(name);
+            setNameError(null);
+          }}
           label="Display Name"
+          hint="Shown in elections that list who voted."
+          error={nameError}
+          autoComplete="name"
+          required
         />
 
         <TextInput

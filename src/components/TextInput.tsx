@@ -12,6 +12,8 @@ type TextInputProps = {
   autoComplete?: string;
   /** Shown under the field. */
   hint?: string;
+  /** Replaces the hint and marks the field as wrong. */
+  error?: string | null;
 };
 
 export const TextInput: React.FC<TextInputProps> = ({
@@ -25,6 +27,7 @@ export const TextInput: React.FC<TextInputProps> = ({
   required = false,
   autoComplete,
   hint,
+  error = null,
 }) => {
   const id = useId();
   return (
@@ -43,10 +46,15 @@ export const TextInput: React.FC<TextInputProps> = ({
         placeholder={placeholder}
         required={required}
         autoComplete={autoComplete}
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-invalid={error != null}
+        aria-describedby={error ?? hint ? `${id}-hint` : undefined}
         className={`px-4 py-2 rounded border border-outline bg-surface text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition duration-200 text-sm ${className}`}
       />
-      {hint && <p id={`${id}-hint`} className="text-xs text-on-surface-variant">{hint}</p>}
+      {(error ?? hint) && (
+        <p id={`${id}-hint`} role={error ? "alert" : undefined} className={`text-xs ${error ? "text-error" : "text-on-surface-variant"}`}>
+          {error ?? hint}
+        </p>
+      )}
     </div>
   );
 };
