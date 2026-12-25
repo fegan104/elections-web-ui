@@ -23,6 +23,7 @@ export default function CreateAccount() {
 function CreateAccountContent() {
   const { user } = useFirebaseUser()
   const router = useRouter()
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [verifiedPassword, setVerifiedPassword] = useState("");
@@ -47,13 +48,18 @@ function CreateAccountContent() {
   }, [user, router, electionIdQueryParam, signUpInFlight])
 
   const handleSignUp = () => {
+    // The field is required, but the browser accepts spaces.
+    if (displayName.trim() === "") {
+      setError("Enter a display name");
+      return
+    }
     if (password != verifiedPassword) {
       setError("Those passwords don't match");
       return
     }
     setError(null)
     createUserMutation.mutate(
-      { email, password },
+      { displayName: displayName.trim(), email, password },
       {
         onSuccess: () => analyticsEvents.trackSignUp(),
         onError: (err) => setError(err.message),
@@ -68,6 +74,14 @@ function CreateAccountContent() {
         <GoogleSignInButton />
         <OrDivider />
         <form action={handleSignUp} className="space-y-4">
+          <TextInput
+            value={displayName}
+            onChange={setDisplayName}
+            label="Display Name"
+            hint="Shown in elections that list who voted."
+            autoComplete="name"
+            required
+          />
           <TextInput value={email} onChange={(e) => setEmail(e)} label="Email" />
           <PasswordInput value={password} onChange={(e) => setPassword(e)} label="Password" />
           <PasswordInput value={verifiedPassword} onChange={(e) => setVerifiedPassword(e)} label="Confirm Password" />

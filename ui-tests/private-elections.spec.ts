@@ -1,14 +1,15 @@
 import { test, expect, makeElection, openResults, CURRENT_USER, electionNameInput, addCandidates } from "./support/fixtures";
 import type { Page } from "@playwright/test";
 
-const inviteOnlySwitch = (page: Page) => page.getByRole("switch", { name: "Invite only" });
+const inviteOnly = (page: Page) => page.getByRole("radio", { name: "Invite only" });
+const signedIn = (page: Page) => page.getByRole("radio", { name: "People who sign in" });
 const available = (page: Page) => page.locator("h4", { hasText: "Available Candidates" }).locator("..").locator("li button");
 const reviewDialog = (page: Page) => page.getByRole("dialog", { name: "Review your ballot" });
 
 const PRIVATE = { isPrivate: true };
 
 test.describe("Creating an invite-only election", () => {
-  test("the switch is off by default and turning it on sends isPrivate", async ({ page, api, signIn }) => {
+  test("signing in is the default and picking Invite only sends isPrivate", async ({ page, api, signIn }) => {
     api.json("POST", "elections/create", makeElection({ id: "new-1", administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("GET", "elections/results", openResults({ id: "new-1", administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("GET", "elections/guest-voters", []);
@@ -17,10 +18,10 @@ test.describe("Creating an invite-only election", () => {
     await electionNameInput(page).fill("Board election");
     await addCandidates(page, ["Alice", "Bob"]);
 
-    await expect(inviteOnlySwitch(page)).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByText("Off: anyone with the voting link can sign in and vote.")).toBeVisible();
-    await inviteOnlySwitch(page).click();
-    await expect(inviteOnlySwitch(page)).toHaveAttribute("aria-checked", "true");
+    await expect(signedIn(page)).toBeChecked();
+    await expect(inviteOnly(page)).not.toBeChecked();
+    await inviteOnly(page).click();
+    await expect(inviteOnly(page)).toBeChecked();
     await expect(page.getByText("Only people you invite can vote")).toBeVisible();
     await page.getByRole("button", { name: "Create election", exact: true }).click();
 
@@ -31,6 +32,7 @@ test.describe("Creating an invite-only election", () => {
       numWinners: 1,
       closesAt: null,
       isPrivate: true,
+      allowsAnonymous: false,
       showVoters: true,
     });
 
@@ -53,8 +55,8 @@ test.describe("Creating an invite-only election", () => {
     await signIn();
 
     await page.goto("/edit-election?electionId=e1");
-    await expect(inviteOnlySwitch(page)).toHaveAttribute("aria-checked", "true");
-    await inviteOnlySwitch(page).click();
+    await expect(inviteOnly(page)).toBeChecked();
+    await signedIn(page).click();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect.poll(() => api.calls("POST", "elections/edit").length).toBe(1);
     expect(api.calls("POST", "elections/edit")[0].postDataJSON()).toMatchObject({ isPrivate: false });
@@ -64,7 +66,7 @@ test.describe("Creating an invite-only election", () => {
     api.json("GET", "elections/e1", makeElection({ administrators: [CURRENT_USER.id], voters: ["u1"], ...PRIVATE }));
     await signIn();
     await page.goto("/edit-election?electionId=e1");
-    await expect(inviteOnlySwitch(page)).toBeDisabled();
+    await expect(inviteOnly(page)).toBeDisabled();
   });
 });
 

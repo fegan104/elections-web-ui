@@ -1,7 +1,7 @@
 // Import the functions you need from the SDKs you need
 import { initializeApp } from "firebase/app";
 import { getAnalytics, logEvent, isSupported, setUserId, Analytics } from "firebase/analytics";
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, User, sendPasswordResetEmail } from "firebase/auth";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signInAnonymously, signOut, User, sendPasswordResetEmail } from "firebase/auth";
 
 /** The app's own domain on Firebase Hosting. */
 const APP_HOST = "elections.frankegan.com";
@@ -64,6 +64,7 @@ export {
   auth, 
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
+  signInAnonymously,
   signOut, 
   analyticsEvents,
   sendPasswordResetEmail,
