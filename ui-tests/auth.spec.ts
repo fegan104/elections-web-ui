@@ -64,25 +64,38 @@ test.describe("Sign out", () => {
 });
 
 test.describe("Sign up", () => {
-  async function fillSignUp(page: import("@playwright/test").Page, email: string, password: string, confirm: string) {
+  async function fillSignUp(page: import("@playwright/test").Page, email: string, password: string, confirm: string, name = "Ada Lovelace") {
+    await page.getByLabel("Display Name").fill(name);
     const inputs = page.locator("form input");
-    await inputs.nth(0).fill(email);
-    await inputs.nth(1).fill(password);
-    await inputs.nth(2).fill(confirm);
+    await inputs.nth(1).fill(email);
+    await inputs.nth(2).fill(password);
+    await inputs.nth(3).fill(confirm);
     await page.getByRole("button", { name: "Create Account" }).click();
   }
 
   test("creates the Firebase account, then registers it with the API using the ID token", async ({ page, api, auth }) => {
     api.on("POST", "users/create", (route) => route.fulfill({ status: 200, body: "" }));
     await page.goto("/sign-up");
-    await fillSignUp(page, "new@example.com", "pw123456", "pw123456");
+    await fillSignUp(page, "new@example.com", "pw123456", "pw123456", "  Ada Lovelace ");
 
     await expect.poll(() => api.calls("POST", "users/create").length).toBe(1);
     const request = api.calls("POST", "users/create")[0];
     expect(request.headers()["authorization"]).toMatch(/^Bearer ey/);
     expect(auth.calls.find((c) => c.method === "accounts:signUp")?.body.email).toBe("new@example.com");
+    // The name is saved before the API is told, with spaces around it dropped.
+    expect(auth.calls.find((c) => c.method === "accounts:update")?.body.displayName).toBe("Ada Lovelace");
     // A new account is signed in and redirected home.
     await expect(page).toHaveURL(/localhost:3100\/$/);
+  });
+
+  test("a display name is required, and spaces don't count", async ({ page, api, auth }) => {
+    await page.goto("/sign-up");
+    await fillSignUp(page, "new@example.com", "pw123456", "pw123456", "");
+    expect(await page.getByLabel("Display Name").evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
+    await fillSignUp(page, "new@example.com", "pw123456", "pw123456", "   ");
+    await expect(page.getByText("Enter a display name")).toBeVisible();
+    expect(auth.calls.filter((c) => c.method === "accounts:signUp")).toHaveLength(0);
+    expect(api.calls("POST", "users/create")).toHaveLength(0);
   });
 
   test("mismatched passwords show an error and create nothing", async ({ page, api, auth }) => {

@@ -8,6 +8,10 @@ type TextInputProps = {
   type?: React.HTMLInputTypeAttribute;
   className?: string;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
+  required?: boolean;
+  autoComplete?: string;
+  /** Shown under the field. */
+  hint?: string;
 };
 
 export const TextInput: React.FC<TextInputProps> = ({
@@ -18,6 +22,9 @@ export const TextInput: React.FC<TextInputProps> = ({
   type = "text",
   className = "",
   onKeyDown = () => {},
+  required = false,
+  autoComplete,
+  hint,
 }) => {
   const id = useId();
   return (
@@ -34,8 +41,12 @@ export const TextInput: React.FC<TextInputProps> = ({
         onKeyDown={e => onKeyDown(e)}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        required={required}
+        autoComplete={autoComplete}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         className={`px-4 py-2 rounded border border-outline bg-surface text-on-surface focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition duration-200 text-sm ${className}`}
       />
+      {hint && <p id={`${id}-hint`} className="text-xs text-on-surface-variant">{hint}</p>}
     </div>
   );
 };

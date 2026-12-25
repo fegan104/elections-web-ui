@@ -86,6 +86,7 @@ async function throwIfNotOk(response: Response): Promise<void> {
 }
 
 interface CreateUserRequest {
+  displayName: string;
   email: string;
   password: string;
 }
@@ -96,7 +97,9 @@ async function postCreateUser(request: CreateUserRequest): Promise<void> {
   const credentials = await createUserWithEmailAndPassword(auth, request.email, request.password);
 
   try {
-    const idToken = await credentials.user.getIdToken();
+    await updateProfile(credentials.user, { displayName: request.displayName });
+    // A new token, because the one from signing up doesn't have the name in it.
+    const idToken = await credentials.user.getIdToken(true);
     const response = await fetch(`${BASE_URL}users/create`, {
       method: 'POST',
       headers: {
@@ -107,7 +110,7 @@ async function postCreateUser(request: CreateUserRequest): Promise<void> {
 
     await throwIfNotOk(response);
   } catch (error) {
-    // The Firebase account exists but the API never registered it. Roll it back so the user is
+    // The Firebase account exists but the API never registered it (or it has no name). Roll it back so the user is
     // signed out and can retry with the same email, instead of being left half signed up.
     await credentials.user.delete().catch(() => auth.signOut());
     throw error;
@@ -575,6 +578,7 @@ export function useElectionResults({ pollMs, shouldPoll }: {
 export function useCreateUser() {
   return useMutation({
     mutationFn: postCreateUser,
+    onSuccess: announceUserChange,
   });
 }
 
