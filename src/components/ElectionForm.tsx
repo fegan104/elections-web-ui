@@ -26,7 +26,7 @@ let nextKey = 0
 const newKey = () => `candidate-${nextKey++}`
 
 export function emptyElectionForm(): ElectionFormValues {
-  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", whoCanVote: "signed-in", showVoters: true }
+  return { name: "", candidates: [], seats: "1", closesAutomatically: false, closesAt: "", whoCanVote: "anyone", showVoters: true }
 }
 
 /** The form's starting values for editing an existing election. */
@@ -44,7 +44,7 @@ export function electionFormFrom(election: Election): ElectionFormValues {
     seats: String(election.numWinners),
     closesAutomatically: closesAt != null,
     closesAt: closesAt != null ? toDateTimeLocal(closesAt) : "",
-    whoCanVote: election.isPrivate ? "invited" : election.allowsAnonymous ? "anyone" : "signed-in",
+    whoCanVote: election.isPrivate ? "invited" : "anyone",
     showVoters: election.showVoters ?? true,
   }
 }
@@ -319,23 +319,18 @@ const SwitchSetting: React.FC<{
 }
 
 /** Who can cast a ballot. The API stores it as two flags that are never both on. */
-export type WhoCanVote = "signed-in" | "anyone" | "invited"
+export type WhoCanVote = "anyone" | "invited"
 
 const WHO_CAN_VOTE: { value: WhoCanVote, label: string, hint: string }[] = [
   {
-    value: "signed-in",
-    label: "People who sign in",
-    hint: "Anyone with the voting link, after signing in. One ballot per account. You can also invite people without accounts.",
-  },
-  {
     value: "anyone",
     label: "Anyone with the link",
-    hint: "No sign-in needed. It's one ballot per browser, so someone could vote again from another device. Best when you trust the group or the stakes are low.",
+    hint: "Anyone on the internet with the link can cast a ballot",
   },
   {
     value: "invited",
     label: "Invite only",
-    hint: "Only people you invite can vote, each with their own one-time link. There's no public voting link, and signed-in accounts (yours too) can't vote without an invite.",
+    hint: "Only people with an invite link can cast a ballot",
   },
 ]
 
