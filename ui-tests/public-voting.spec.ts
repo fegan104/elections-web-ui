@@ -16,7 +16,7 @@ const ADMIN = { administrators: [CURRENT_USER.id] };
 const ANONYMOUS_VOTER = { id: "anon-voter", name: "" };
 
 test.describe("Creating a public election", () => {
-  test("picking Anyone with the link sends allowsAnonymous and explains the link", async ({ page, api, signIn }) => {
+  test("Anyone with the link is the default and sends allowsAnonymous", async ({ page, api, signIn }) => {
     api.json("POST", "elections/create", makeElection({ id: "new-1", ...ADMIN, ...PUBLIC }));
     api.json("GET", "elections/results", openResults({ id: "new-1", ...ADMIN, ...PUBLIC }));
     api.json("GET", "elections/guest-voters", []);
@@ -24,8 +24,8 @@ test.describe("Creating a public election", () => {
     await page.goto("/create-election");
     await electionNameInput(page).fill("Lunch");
     await addCandidates(page, ["Tacos", "Pizza"]);
-    await anyoneRadio(page).click();
-    await expect(page.getByText("It's one ballot per browser")).toBeVisible();
+    await expect(anyoneRadio(page)).toBeChecked();
+    await expect(page.getByText("Anyone on the internet with the link can cast a ballot")).toBeVisible();
     await page.getByRole("button", { name: "Create election", exact: true }).click();
 
     await expect.poll(() => api.calls("POST", "elections/create").length).toBe(1);

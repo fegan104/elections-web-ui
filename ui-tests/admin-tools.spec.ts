@@ -59,7 +59,7 @@ test.describe("Creating with descriptions and a closing time", () => {
       numWinners: 1,
       closesAt,
       isPrivate: false,
-      allowsAnonymous: false,
+      allowsAnonymous: true,
       showVoters: true,
     });
   });
@@ -132,7 +132,7 @@ test.describe("Editing an election", () => {
       numWinners: 2,
       closesAt: null,
       isPrivate: false,
-      allowsAnonymous: false,
+      allowsAnonymous: true,
       showVoters: true,
     });
     await expect(page).toHaveURL(/\/view-results\?electionId=e1$/);

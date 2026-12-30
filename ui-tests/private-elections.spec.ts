@@ -2,14 +2,14 @@ import { test, expect, makeElection, openResults, CURRENT_USER, electionNameInpu
 import type { Page } from "@playwright/test";
 
 const inviteOnly = (page: Page) => page.getByRole("radio", { name: "Invite only" });
-const signedIn = (page: Page) => page.getByRole("radio", { name: "People who sign in" });
+const anyone = (page: Page) => page.getByRole("radio", { name: "Anyone with the link" });
 const available = (page: Page) => page.locator("h4", { hasText: "Available Candidates" }).locator("..").locator("li button");
 const reviewDialog = (page: Page) => page.getByRole("dialog", { name: "Review your ballot" });
 
 const PRIVATE = { isPrivate: true };
 
 test.describe("Creating an invite-only election", () => {
-  test("signing in is the default and picking Invite only sends isPrivate", async ({ page, api, signIn }) => {
+  test("public is the default and picking Invite only sends isPrivate", async ({ page, api, signIn }) => {
     api.json("POST", "elections/create", makeElection({ id: "new-1", administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("GET", "elections/results", openResults({ id: "new-1", administrators: [CURRENT_USER.id], ...PRIVATE }));
     api.json("GET", "elections/guest-voters", []);
@@ -18,11 +18,11 @@ test.describe("Creating an invite-only election", () => {
     await electionNameInput(page).fill("Board election");
     await addCandidates(page, ["Alice", "Bob"]);
 
-    await expect(signedIn(page)).toBeChecked();
+    await expect(anyone(page)).toBeChecked();
     await expect(inviteOnly(page)).not.toBeChecked();
     await inviteOnly(page).click();
     await expect(inviteOnly(page)).toBeChecked();
-    await expect(page.getByText("Only people you invite can vote")).toBeVisible();
+    await expect(page.getByText("Only people with an invite link can cast a ballot")).toBeVisible();
     await page.getByRole("button", { name: "Create election", exact: true }).click();
 
     await expect.poll(() => api.calls("POST", "elections/create").length).toBe(1);
@@ -56,10 +56,10 @@ test.describe("Creating an invite-only election", () => {
 
     await page.goto("/edit-election?electionId=e1");
     await expect(inviteOnly(page)).toBeChecked();
-    await signedIn(page).click();
+    await anyone(page).click();
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect.poll(() => api.calls("POST", "elections/edit").length).toBe(1);
-    expect(api.calls("POST", "elections/edit")[0].postDataJSON()).toMatchObject({ isPrivate: false });
+    expect(api.calls("POST", "elections/edit")[0].postDataJSON()).toMatchObject({ isPrivate: false, allowsAnonymous: true });
   });
 
   test("once someone has voted the setting is locked", async ({ page, api, signIn }) => {
